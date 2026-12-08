@@ -1,5 +1,4 @@
 import 'dart:ui';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/app_settings.dart';
@@ -171,18 +170,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
               elevation: 0,
               items: const [
                 BottomNavigationBarItem(
-                  icon: Icon(CupertinoIcons.house),
-                  activeIcon: Icon(CupertinoIcons.house_fill),
+                  icon: Icon(Icons.home_outlined),
+                  activeIcon: Icon(Icons.home_rounded),
                   label: 'Beranda',
                 ),
                 BottomNavigationBarItem(
-                  icon: Icon(CupertinoIcons.person_2),
-                  activeIcon: Icon(CupertinoIcons.person_2_fill),
+                  icon: Icon(Icons.people_outline_rounded),
+                  activeIcon: Icon(Icons.people_rounded),
                   label: 'Kontak',
                 ),
                 BottomNavigationBarItem(
-                  icon: Icon(CupertinoIcons.square_grid_2x2),
-                  activeIcon: Icon(CupertinoIcons.square_grid_2x2_fill),
+                  icon: Icon(Icons.grid_view_outlined),
+                  activeIcon: Icon(Icons.grid_view_rounded),
                   label: 'Alat',
                 ),
               ],

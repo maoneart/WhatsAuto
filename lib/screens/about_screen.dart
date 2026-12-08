@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/ios_theme.dart';
@@ -6,7 +5,7 @@ import '../theme/ios_theme.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String appVersion = 'v1.0.47';
+  static const String appVersion = 'v1.0.48';
   static const String developerName = 'Hermawan (MaoneArt)';
   static const String languageFramework = 'Flutter (Dart) & Native Android (Kotlin)';
 
@@ -26,7 +25,7 @@ class AboutScreen extends StatelessWidget {
         backgroundColor: p.bg,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(CupertinoIcons.back, color: p.textPrimary),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: p.textPrimary, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(

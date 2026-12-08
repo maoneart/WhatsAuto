@@ -46,7 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         backgroundColor: p.bg,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(CupertinoIcons.back, color: p.textPrimary),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: p.textPrimary, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
@@ -76,7 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Expanded(
                           child: _ThemeOptionCard(
                             label: 'Terang (White)',
-                            icon: CupertinoIcons.sun_max_fill,
+                            icon: Icons.wb_sunny_rounded,
                             isSelected: !isDark,
                             previewBg: const Color(0xFFF2F2F7),
                             previewCard: Colors.white,
@@ -88,7 +88,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Expanded(
                           child: _ThemeOptionCard(
                             label: 'Gelap (Dark)',
-                            icon: CupertinoIcons.moon_fill,
+                            icon: Icons.dark_mode_rounded,
                             isSelected: isDark,
                             previewBg: const Color(0xFF000000),
                             previewCard: const Color(0xFF1C1C1E),
@@ -109,8 +109,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               IosListRow(
                 icon: widget.isNotificationPermissionGranted
-                    ? CupertinoIcons.bell_fill
-                    : CupertinoIcons.bell_slash_fill,
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_off_rounded,
                 iconColor: widget.isNotificationPermissionGranted
                     ? IosPalette.accent
                     : IosPalette.iosOrange,
@@ -121,7 +121,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: widget.onRequestPermission,
               ),
               IosListRow(
-                icon: CupertinoIcons.antenna_radiowaves_left_right,
+                icon: Icons.sensors_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Status Gateway Lokal',
                 subtitle: '9Router (20128) & Webhook (8085)',
@@ -140,7 +140,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           IosGroupedCard(
             children: [
               IosListRow(
-                icon: CupertinoIcons.info_circle_fill,
+                icon: Icons.info_rounded,
                 iconColor: IosPalette.iosIndigo,
                 title: 'Tentang MaoneAuto',
                 subtitle: 'Informasi aplikasi, fitur, dan pengembang',
@@ -151,11 +151,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
               IosListRow(
-                icon: CupertinoIcons.tag_fill,
+                icon: Icons.sell_rounded,
                 iconColor: IosPalette.iosTeal,
                 title: 'Versi Aplikasi',
                 trailing: Text(
-                  'v1.0.47',
+                  'v1.0.48',
                   style: TextStyle(
                     fontSize: 14,
                     color: p.textSecondary,

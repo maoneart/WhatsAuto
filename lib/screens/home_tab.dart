@@ -55,7 +55,7 @@ class _HomeTabState extends State<HomeTab> {
       subtitle: 'Pesan ini dikirim jika chat masuk di luar kata kunci terdaftar.',
       initialValue: widget.settings.defaultReply,
       hintText: 'Tulis pesan balasan default...',
-      icon: CupertinoIcons.chat_bubble_text,
+      icon: Icons.edit_note_rounded,
     );
 
     if (result != null && result.isNotEmpty) {
@@ -141,7 +141,7 @@ class _HomeTabState extends State<HomeTab> {
         ),
         actions: [
           IconButton(
-            icon: Icon(CupertinoIcons.chat_bubble_2, color: p.textPrimary, size: 22),
+            icon: Icon(Icons.chat_bubble_outline_rounded, color: p.textPrimary, size: 22),
             tooltip: 'Simulator Chat',
             onPressed: () {
               Navigator.of(context).push(
@@ -150,7 +150,7 @@ class _HomeTabState extends State<HomeTab> {
             },
           ),
           IconButton(
-            icon: Icon(CupertinoIcons.gear, color: p.textPrimary, size: 22),
+            icon: Icon(Icons.settings_outlined, color: p.textPrimary, size: 22),
             tooltip: 'Pengaturan',
             onPressed: _openSettings,
           ),
@@ -175,8 +175,8 @@ class _HomeTabState extends State<HomeTab> {
                   children: [
                     IosIconBadge(
                       icon: isEnabled
-                          ? CupertinoIcons.bolt_fill
-                          : CupertinoIcons.pause_fill,
+                          ? Icons.bolt_rounded
+                          : Icons.pause_rounded,
                       color: isEnabled ? IosPalette.accent : p.textSecondary,
                       size: 36,
                     ),
@@ -248,7 +248,7 @@ class _HomeTabState extends State<HomeTab> {
                       alignment: Alignment.centerRight,
                       child: TextButton.icon(
                         onPressed: _editDefaultReply,
-                        icon: const Icon(CupertinoIcons.pencil, size: 15),
+                        icon: const Icon(Icons.edit_rounded, size: 15),
                         label: const Text(
                           'Ubah Pesan',
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
@@ -321,7 +321,7 @@ class _HomeTabState extends State<HomeTab> {
               _QuickModuleTile(
                 title: 'Kata Kunci',
                 subtitle: 'Aturan & impor CSV',
-                icon: CupertinoIcons.tag_fill,
+                icon: Icons.local_offer_rounded,
                 color: IosPalette.iosOrange,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const KeywordReplyListScreen()),
@@ -330,7 +330,7 @@ class _HomeTabState extends State<HomeTab> {
               _QuickModuleTile(
                 title: 'Menu Balas',
                 subtitle: 'Katalog pohon angka',
-                icon: CupertinoIcons.list_bullet_indent,
+                icon: Icons.account_tree_rounded,
                 color: IosPalette.accent,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const MenuReplyScreen()),
@@ -339,7 +339,7 @@ class _HomeTabState extends State<HomeTab> {
               _QuickModuleTile(
                 title: 'Balasan AI',
                 subtitle: '9Router & Gemini',
-                icon: CupertinoIcons.sparkles,
+                icon: Icons.auto_awesome_rounded,
                 color: IosPalette.iosPurple,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AiReplyScreen()),
@@ -348,7 +348,7 @@ class _HomeTabState extends State<HomeTab> {
               _QuickModuleTile(
                 title: 'Google Sheets',
                 subtitle: 'Sinkronisasi tabel',
-                icon: CupertinoIcons.table_fill,
+                icon: Icons.table_chart_rounded,
                 color: IosPalette.iosBlue,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const SpreadsheetSyncScreen()),
@@ -362,7 +362,7 @@ class _HomeTabState extends State<HomeTab> {
           IosGroupedCard(
             children: [
               IosListRow(
-                icon: CupertinoIcons.chat_bubble_2_fill,
+                icon: Icons.forum_rounded,
                 iconColor: IosPalette.accent,
                 title: 'Tanggapan Uji',
                 subtitle: 'Simulasi alur menu dan kata kunci',
@@ -371,7 +371,7 @@ class _HomeTabState extends State<HomeTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.waveform_path_ecg,
+                icon: Icons.monitor_heart_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Live Monitor & Log',
                 subtitle: 'Pantau pesan masuk secara real-time',
@@ -398,7 +398,7 @@ class _HomeTabState extends State<HomeTab> {
       child: Row(
         children: [
           const Icon(
-            CupertinoIcons.exclamationmark_triangle_fill,
+            Icons.warning_amber_rounded,
             color: IosPalette.iosOrange,
             size: 22,
           ),

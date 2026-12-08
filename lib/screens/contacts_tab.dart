@@ -44,7 +44,7 @@ class _ContactsTabState extends State<ContactsTab> {
       initialValue: widget.settings.replyHeaderText,
       hintText: 'Contoh: *[Balasan Otomatis]*',
       maxLines: 2,
-      icon: CupertinoIcons.text_alignleft,
+      icon: Icons.short_text_rounded,
     );
     if (result != null) {
       setState(() {
@@ -63,7 +63,7 @@ class _ContactsTabState extends State<ContactsTab> {
       initialValue: widget.settings.replyFooterText,
       hintText: 'Contoh: _Terkirim via MaoneAuto_',
       maxLines: 2,
-      icon: CupertinoIcons.text_alignleft,
+      icon: Icons.short_text_rounded,
     );
     if (result != null) {
       setState(() {
@@ -106,7 +106,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 p: p,
                 title: 'Semua Orang',
                 subtitle: 'Balas setiap pesan masuk',
-                icon: CupertinoIcons.globe,
+                icon: Icons.public_rounded,
                 iconColor: IosPalette.accent,
                 value: 'all',
                 groupValue: replyTo,
@@ -115,7 +115,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 p: p,
                 title: 'Daftar Kontak Saya',
                 subtitle: 'Hanya nomor yang tersimpan',
-                icon: CupertinoIcons.person_crop_circle_fill,
+                icon: Icons.contacts_rounded,
                 iconColor: IosPalette.iosBlue,
                 value: 'contacts',
                 groupValue: replyTo,
@@ -124,7 +124,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 p: p,
                 title: 'Kecuali Kontak Saya',
                 subtitle: 'Abaikan kontak pribadi tersimpan',
-                icon: CupertinoIcons.person_badge_minus_fill,
+                icon: Icons.person_remove_rounded,
                 iconColor: IosPalette.iosOrange,
                 value: 'except_contacts',
                 groupValue: replyTo,
@@ -133,7 +133,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 p: p,
                 title: 'Nomor Tak Dikenal Saja',
                 subtitle: 'Hanya nomor baru belum tersimpan',
-                icon: CupertinoIcons.question_circle_fill,
+                icon: Icons.help_rounded,
                 iconColor: IosPalette.iosPurple,
                 value: 'except_phone',
                 groupValue: replyTo,
@@ -150,7 +150,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 child: Row(
                   children: [
                     const IosIconBadge(
-                      icon: CupertinoIcons.person_3_fill,
+                      icon: Icons.groups_rounded,
                       color: IosPalette.accent,
                     ),
                     const SizedBox(width: 12),
@@ -193,7 +193,7 @@ class _ContactsTabState extends State<ContactsTab> {
             children: [
               _buildFormatRow(
                 p: p,
-                icon: CupertinoIcons.text_insert,
+                icon: Icons.vertical_align_top_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Gunakan Header',
                 valueText: widget.settings.replyHeaderText,
@@ -207,7 +207,7 @@ class _ContactsTabState extends State<ContactsTab> {
               ),
               _buildFormatRow(
                 p: p,
-                icon: CupertinoIcons.text_append,
+                icon: Icons.vertical_align_bottom_rounded,
                 iconColor: IosPalette.iosIndigo,
                 title: 'Gunakan Footer',
                 valueText: widget.settings.replyFooterText,
@@ -298,7 +298,7 @@ class _ContactsTabState extends State<ContactsTab> {
       subtitle: subtitle,
       onTap: () => _updateReplyTo(value),
       trailing: Icon(
-        isSelected ? CupertinoIcons.checkmark_alt_circle_fill : CupertinoIcons.circle,
+        isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
         color: isSelected ? IosPalette.accent : p.textSecondary.withOpacity(0.45),
         size: 22,
       ),
@@ -347,7 +347,7 @@ class _ContactsTabState extends State<ContactsTab> {
             ),
           ),
           IconButton(
-            icon: const Icon(CupertinoIcons.pencil, size: 17, color: IosPalette.accent),
+            icon: const Icon(Icons.edit_rounded, size: 17, color: IosPalette.accent),
             onPressed: onEdit,
             tooltip: 'Ubah',
           ),

@@ -85,7 +85,7 @@ class _ToolsTabState extends State<ToolsTab> {
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
-                        CupertinoIcons.app_badge,
+                        Icons.apps_rounded,
                         color: IosPalette.accent,
                         size: 28,
                       ),
@@ -230,7 +230,7 @@ class _ToolsTabState extends State<ToolsTab> {
         ),
         actions: [
           IconButton(
-            icon: Icon(CupertinoIcons.gear, color: p.textPrimary, size: 22),
+            icon: Icon(Icons.settings_outlined, color: p.textPrimary, size: 22),
             tooltip: 'Pengaturan',
             onPressed: _openSettings,
           ),
@@ -244,7 +244,7 @@ class _ToolsTabState extends State<ToolsTab> {
           IosGroupedCard(
             children: [
               IosListRow(
-                icon: CupertinoIcons.tag_fill,
+                icon: Icons.local_offer_rounded,
                 iconColor: IosPalette.iosOrange,
                 title: 'Kata Kunci',
                 subtitle: 'Aturan balasan & impor/ekspor CSV',
@@ -253,7 +253,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.sparkles,
+                icon: Icons.auto_awesome_rounded,
                 iconColor: IosPalette.iosPurple,
                 title: 'Balasan AI',
                 subtitle: '9Router lokal & Gemini Cloud',
@@ -262,7 +262,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.list_bullet_indent,
+                icon: Icons.account_tree_rounded,
                 iconColor: IosPalette.accent,
                 title: 'Menu Balas',
                 subtitle: 'Pohon menu opsi bertingkat',
@@ -271,7 +271,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.table_fill,
+                icon: Icons.table_chart_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Lembar Kerja (Sheets)',
                 subtitle: 'Sinkronisasi Google Spreadsheet',
@@ -280,7 +280,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.hand_raised_fill,
+                icon: Icons.waving_hand_rounded,
                 iconColor: IosPalette.iosTeal,
                 title: 'Pesan Sambutan',
                 subtitle: 'Sapaan otomatis chat pertama',
@@ -295,14 +295,14 @@ class _ToolsTabState extends State<ToolsTab> {
           IosGroupedCard(
             children: [
               IosListRow(
-                icon: CupertinoIcons.app_badge_fill,
+                icon: Icons.apps_rounded,
                 iconColor: IosPalette.accent,
                 title: 'Aplikasi Terhubung',
                 subtitle: '$activeAppsCount aplikasi pesan aktif',
                 onTap: () => _showSupportedAppsModal(context),
               ),
               IosListRow(
-                icon: CupertinoIcons.globe,
+                icon: Icons.public_rounded,
                 iconColor: IosPalette.iosIndigo,
                 title: 'Webhook Server',
                 subtitle: 'Integrasi HTTP backend port 8085',
@@ -311,7 +311,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.chat_bubble_2_fill,
+                icon: Icons.forum_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Tanggapan Uji',
                 subtitle: 'Simulator chat interaktif',
@@ -320,7 +320,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: CupertinoIcons.doc_text_fill,
+                icon: Icons.description_rounded,
                 iconColor: IosPalette.iosOrange,
                 title: 'Catatan Cepat',
                 subtitle: 'Template & memo pesan bisnis',
@@ -335,17 +335,17 @@ class _ToolsTabState extends State<ToolsTab> {
           IosGroupedCard(
             children: [
               IosListRow(
-                icon: CupertinoIcons.gear_alt_fill,
+                icon: Icons.settings_rounded,
                 iconColor: const Color(0xFF636366),
                 title: 'Pengaturan',
                 subtitle: 'Tema Dark / White, Izin & Tentang',
                 onTap: _openSettings,
               ),
               IosListRow(
-                icon: CupertinoIcons.info_circle_fill,
+                icon: Icons.info_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Tentang Aplikasi',
-                subtitle: 'MaoneAuto v1.0.47',
+                subtitle: 'MaoneAuto v1.0.48',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AboutScreen()),
                 ),

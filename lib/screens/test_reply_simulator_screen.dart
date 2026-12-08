@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/menu_node.dart';
 import '../models/app_settings.dart';
@@ -174,7 +173,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
           bottom: BorderSide(color: p.divider.withOpacity(0.5), width: 0.5),
         ),
         leading: IconButton(
-          icon: Icon(CupertinoIcons.back, color: p.textPrimary),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: p.textPrimary, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Row(
@@ -182,7 +181,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
             const CircleAvatar(
               radius: 17,
               backgroundColor: IosPalette.accent,
-              child: Icon(CupertinoIcons.bolt_fill, color: Colors.white, size: 17),
+              child: Icon(Icons.bolt_rounded, color: Colors.white, size: 17),
             ),
             const SizedBox(width: 10),
             Column(
@@ -210,7 +209,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
         ),
         actions: [
           PopupMenuButton<String>(
-            icon: Icon(CupertinoIcons.ellipsis_circle, color: p.textPrimary, size: 22),
+            icon: Icon(Icons.more_horiz_rounded, color: p.textPrimary, size: 22),
             color: p.surface,
             onSelected: (val) {
               if (val == 'toggle_mode') {
@@ -227,7 +226,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      _isSimulatingGroup ? CupertinoIcons.person : CupertinoIcons.person_3,
+                      _isSimulatingGroup ? Icons.person_rounded : Icons.groups_rounded,
                       color: IosPalette.accent,
                       size: 19,
                     ),
@@ -243,7 +242,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
                 value: 'reset',
                 child: Row(
                   children: [
-                    const Icon(CupertinoIcons.refresh, color: IosPalette.iosBlue, size: 19),
+                    const Icon(Icons.refresh_rounded, color: IosPalette.iosBlue, size: 19),
                     const SizedBox(width: 10),
                     Text(
                       'Reset Obrolan',
@@ -314,7 +313,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
                           radius: 21,
                           backgroundColor: IosPalette.accent,
                           child: IconButton(
-                            icon: const Icon(CupertinoIcons.arrow_up, color: Colors.white, size: 20),
+                            icon: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 20),
                             onPressed: () => _sendMessage(_textController.text),
                           ),
                         ),
