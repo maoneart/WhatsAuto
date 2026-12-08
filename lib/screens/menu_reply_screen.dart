@@ -344,39 +344,6 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
 
   // --- Import / Export CSV ---
   Future<void> _importCsvAction() async {
-    // 1. Cek file bawaan di Download/Bug terlebih dahulu
-    const quickPath = '/sdcard/Download/Bug/WhatsAuto_2026_10_14_13.csv';
-    final quickFile = File(quickPath);
-    if (await quickFile.exists()) {
-      final confirm = await GlassmorphismModal.showConfirmModal(
-        context: context,
-        title: 'Impor CSV Terdeteksi',
-        message: 'Ditemukan file "$quickPath" (${(await quickFile.length()) ~/ 1024} KB). Muat data ini sekarang?',
-        confirmText: 'Muat Sekarang',
-      );
-      if (confirm == true) {
-        final content = await quickFile.readAsString();
-        final nodes = CsvService.parseWhatsAutoCsv(content);
-        if (nodes.isNotEmpty) {
-          setState(() {
-            _allNodes = nodes;
-            _navigationStack.clear();
-            _navigationStack.add('parent');
-          });
-          await _saveCurrentNodes();
-          if (mounted) {
-            GlassmorphismModal.showAlertModal(
-              context: context,
-              title: 'Impor Berhasil',
-              message: 'Sukses memuat ${nodes.length} nodes menu dari CSV Kaido!',
-            );
-          }
-          return;
-        }
-      }
-    }
-
-    // 2. Jika tidak, buka FilePicker
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -894,13 +861,28 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert, color: Colors.white70),
               color: const Color(0xFF1F2C34),
-              onSelected: (val) {
+              onSelected: (val) async {
                 if (val == 'projects') _showProjectSelectorSheet();
                 if (val == 'new_project') _createNewProjectDialog();
                 if (val == 'import') _importCsvAction();
                 if (val == 'export') _exportCsvAction();
                 if (val == 'reset') {
-                  StorageService.resetToSampleNodes().then((_) => _loadNodes());
+                  final ok = await GlassmorphismModal.showConfirmModal(
+                    context: context,
+                    title: 'Kosongkan Menu Balas',
+                    message: 'Hapus seluruh item menu pada proyek ini agar mulai dari kosong?',
+                    confirmText: 'Kosongkan',
+                    confirmColor: Colors.redAccent,
+                    icon: Icons.delete_sweep_outlined,
+                  );
+                  if (ok == true) {
+                    setState(() {
+                      _allNodes = [];
+                      _navigationStack.clear();
+                      _navigationStack.add('parent');
+                    });
+                    await _saveCurrentNodes();
+                  }
                 }
               },
               itemBuilder: (ctx) => [
@@ -948,9 +930,9 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
                   value: 'reset',
                   child: Row(
                     children: [
-                      Icon(Icons.refresh, color: Colors.amber, size: 20),
+                      Icon(Icons.delete_sweep_outlined, color: Colors.redAccent, size: 20),
                       SizedBox(width: 10),
-                      Text('Reset ke Data Kaido', style: TextStyle(color: Colors.white)),
+                      Text('Kosongkan Menu', style: TextStyle(color: Colors.white)),
                     ],
                   ),
                 ),

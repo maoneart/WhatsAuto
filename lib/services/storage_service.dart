@@ -71,15 +71,9 @@ class StorageService {
   }
 
   static Future<void> initializeDefaultsIfNeeded() async {
-    // 1. Inisialisasi Settings jika belum ada
+    // Inisialisasi Settings jika belum ada; kata kunci & menu balas dimulai kosong
     final settings = await loadSettings();
     await saveSettings(settings);
-
-    // 2. Inisialisasi Aturan Kata Kunci Bawaan ('hay' & 'menu')
-    await loadKeywordReplies();
-
-    // 3. Inisialisasi Pohon Menu Bawaan
-    await loadMenuNodes();
   }
 
   static Future<List<KeywordReply>> loadKeywordReplies() async {
@@ -88,37 +82,8 @@ class StorageService {
     if (jsonStr != null && jsonStr.isNotEmpty) {
       try {
         final List<dynamic> list = json.decode(jsonStr);
-        final rules = list.map((item) => KeywordReply.fromJson(item as Map<String, dynamic>)).toList();
-        if (rules.isNotEmpty) {
-          return rules;
-        }
+        return list.map((item) => KeywordReply.fromJson(item as Map<String, dynamic>)).toList();
       } catch (_) {}
-    }
-
-    // Default kata kunci bawaan saat awal pasang/install (hay -> hallo, menu -> menu balas)
-    final hasInitialized = prefs.getBool('flutter.initialized_default_keywords_v3') ?? false;
-    if (!hasInitialized) {
-      final defaultRules = [
-        KeywordReply(
-          id: 'default_hay',
-          incomingKeywords: 'hay',
-          replyMessage: 'hallo',
-          isExactMatch: true,
-          isEnabled: true,
-          useMenuReply: false,
-        ),
-        KeywordReply(
-          id: 'default_menu',
-          incomingKeywords: 'menu',
-          replyMessage: 'Silakan pilih menu layanan kami di bawah ini:',
-          isExactMatch: true,
-          isEnabled: true,
-          useMenuReply: true,
-        ),
-      ];
-      await saveKeywordReplies(defaultRules);
-      await prefs.setBool('flutter.initialized_default_keywords_v3', true);
-      return defaultRules;
     }
 
     return [];
@@ -144,26 +109,7 @@ class StorageService {
       } catch (_) {}
     }
 
-    // Cek apakah ada file CSV di /sdcard/Download/Bug/WhatsAuto_2026_10_14_13.csv
-    try {
-      const bugCsvPath = '/sdcard/Download/Bug/WhatsAuto_2026_10_14_13.csv';
-      final file = File(bugCsvPath);
-      if (await file.exists()) {
-        final content = await file.readAsString();
-        final nodes = CsvService.parseWhatsAutoCsv(content);
-        if (nodes.isNotEmpty) {
-          await saveMenuNodes(nodes);
-          return nodes;
-        }
-      }
-    } catch (_) {}
-
-    // Fallback ke sample di assets
-    final sampleNodes = await CsvService.loadDefaultSampleCsv();
-    if (sampleNodes.isNotEmpty) {
-      await saveMenuNodes(sampleNodes);
-    }
-    return sampleNodes;
+    return [];
   }
 
   static Future<void> saveMenuNodes(List<MenuNode> nodes) async {

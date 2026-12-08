@@ -808,6 +808,10 @@
      - Membersihkan header yang sumpek serta menghapus shortcut chip `1 2 3 menu` agar tampilan murni seperti chat WhatsApp.
 - **Versi**: Dinaikkan ke `v1.0.47+48`.
 
+### 🧹 Hapus Data Bawaan Default (Mulai Kosong) (v1.0.49+50 - 8 Desember 2026)
+- `lib/services/storage_service.dart`: Menghapus seeding data bawaan (`default_hay`, `default_menu`, `Bug/WhatsAuto_...csv`, dan `assets/sample_menu.csv`) agar instalasi baru mulai 100% kosong dan siap impor CSV.
+- `lib/screens/menu_reply_screen.dart`: Mengubah opsi `Reset ke Data Kaido` menjadi `Kosongkan Menu` dan langsung membuka `FilePicker` saat impor CSV.
+
 ---
 
 ## 📋 Active Tasks / Next Steps
