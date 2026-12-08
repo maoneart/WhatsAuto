@@ -10,24 +10,24 @@ final ValueNotifier<bool> appDarkModeNotifier = ValueNotifier<bool>(true);
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Inisialisasi awal pengaturan, aturan kata kunci bawaan (hay & menu), dan pohon menu
   await StorageService.initializeDefaultsIfNeeded();
   final settings = await StorageService.loadSettings();
   appDarkModeNotifier.value = settings.isDarkMode;
 
-  _applySystemUiStyle(settings.isDarkMode);
+  SystemChrome.setSystemUIOverlayStyle(buildSystemUiStyle(settings.isDarkMode));
 
   runApp(const WhatsAutoApp());
 }
 
-void _applySystemUiStyle(bool isDark) {
-  SystemChrome.setSystemUIOverlayStyle(
-    SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      systemNavigationBarColor: isDark ? const Color(0xFF161618) : const Color(0xFFF9F9FB),
-      systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-    ),
+SystemUiOverlayStyle buildSystemUiStyle(bool isDark) {
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+    statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+    systemNavigationBarColor: isDark ? const Color(0xFF161618) : const Color(0xFFF9F9FB),
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+    systemNavigationBarContrastEnforced: false,
   );
 }
 
@@ -39,13 +39,21 @@ class WhatsAutoApp extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: appDarkModeNotifier,
       builder: (context, isDark, _) {
-        _applySystemUiStyle(isDark);
+        final overlayStyle = buildSystemUiStyle(isDark);
+        SystemChrome.setSystemUIOverlayStyle(overlayStyle);
+
         return MaterialApp(
           title: 'MaoneAuto',
           debugShowCheckedModeBanner: false,
           theme: IosTheme.buildTheme(isDark: false),
           darkTheme: IosTheme.buildTheme(isDark: true),
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+          builder: (context, child) {
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlayStyle,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: const MainNavigationScreen(),
         );
       },

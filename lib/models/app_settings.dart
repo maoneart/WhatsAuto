@@ -22,6 +22,8 @@ class AppSettings {
   int replyDelaySeconds;
   String replyTimeMode; // 'instantly', 'once', 'delay', 'pause'
   bool isDarkMode;
+  List<String> excludedContacts;
+  List<String> excludedGroups;
 
   AppSettings({
     this.isAutoReplyEnabled = true,
@@ -46,8 +48,12 @@ class AppSettings {
     this.replyDelaySeconds = 0,
     this.replyTimeMode = 'instantly',
     this.isDarkMode = true,
+    List<String>? excludedContacts,
+    List<String>? excludedGroups,
     Map<String, bool>? supportedApps,
-  }) : supportedApps = supportedApps ?? {
+  })  : excludedContacts = excludedContacts ?? [],
+        excludedGroups = excludedGroups ?? [],
+        supportedApps = supportedApps ?? {
           'WhatsApp': true,
           'WhatsApp Business': true,
           'Telegram': false,
@@ -77,6 +83,8 @@ class AppSettings {
     'replyDelaySeconds': replyDelaySeconds,
     'replyTimeMode': replyTimeMode,
     'isDarkMode': isDarkMode,
+    'excludedContacts': excludedContacts,
+    'excludedGroups': excludedGroups,
     'supportedApps': supportedApps,
   };
 
@@ -103,6 +111,16 @@ class AppSettings {
     replyDelaySeconds: json['replyDelaySeconds'] ?? 0,
     replyTimeMode: json['replyTimeMode'] ?? 'instantly',
     isDarkMode: json['isDarkMode'] ?? true,
+    excludedContacts: (json['excludedContacts'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .where((e) => e.trim().isNotEmpty)
+            .toList() ??
+        [],
+    excludedGroups: (json['excludedGroups'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .where((e) => e.trim().isNotEmpty)
+            .toList() ??
+        [],
     supportedApps: (json['supportedApps'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as bool)) ?? {
       'WhatsApp': true,
       'WhatsApp Business': true,

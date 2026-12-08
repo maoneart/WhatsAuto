@@ -155,7 +155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 iconColor: IosPalette.iosTeal,
                 title: 'Versi Aplikasi',
                 trailing: Text(
-                  'v1.0.49',
+                  'v1.0.50',
                   style: TextStyle(
                     fontSize: 14,
                     color: p.textSecondary,

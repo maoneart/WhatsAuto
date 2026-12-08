@@ -235,13 +235,31 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 ServiceLogManager.log("👥 Abaikan pesan grup '$cleanSender' karena fitur Grup dinonaktifkan")
                 return
             }
+            if (isGroup) {
+                val excludedGroupsJson = prefs.getString("flutter.excluded_groups", "[]") ?: "[]"
+                if (isGroupExcluded(cleanSender, rawTitle, excludedGroupsJson)) {
+                    ServiceLogManager.log("🔇 Abaikan grup '$cleanSender': masuk daftar mute/pengecualian grup")
+                    return
+                }
+            }
 
-            // 2d. Filter Kontak (Kecuali Kontak Telepon / Unknown Number Only)
+            // 2d. Filter Target & Pengecualian Kontak
             val replyTo = prefs.getString("flutter.reply_to", "all") ?: "all"
             val isPhoneNumber = cleanSender.replace(Regex("[+0-9\\s\\-()]"), "").isEmpty()
             if (replyTo == "except_phone" && !isPhoneNumber) {
-                ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas nomor baru (Kecuali Kontak Telepon)")
+                ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas nomor baru (Tak Dikenal)")
                 return
+            }
+            if (replyTo == "contacts" && isPhoneNumber) {
+                ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas kontak tersimpan")
+                return
+            }
+            if (replyTo == "except_contacts") {
+                val excludedJson = prefs.getString("flutter.excluded_contacts", "[]") ?: "[]"
+                if (isSenderExcluded(cleanSender, excludedJson)) {
+                    ServiceLogManager.log("🚫 Abaikan '$cleanSender': ada di daftar pengecualian kontak")
+                    return
+                }
             }
 
             val now = System.currentTimeMillis()
@@ -1215,6 +1233,57 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         }
 
         return sb.toString().trim()
+    }
+
+    private fun normalizePhoneDigits(raw: String): String {
+        val digits = raw.replace(Regex("[^0-9]"), "")
+        if (digits.startsWith("0") && digits.length >= 9) {
+            return "62" + digits.substring(1)
+        }
+        return digits
+    }
+
+    private fun isSenderExcluded(sender: String, excludedJson: String): Boolean {
+        if (excludedJson.isBlank() || excludedJson == "[]") return false
+        return try {
+            val arr = JSONArray(excludedJson)
+            val senderLower = sender.trim().lowercase()
+            val senderDigits = normalizePhoneDigits(sender)
+            for (i in 0 until arr.length()) {
+                val entry = arr.optString(i, "").trim()
+                if (entry.isEmpty()) continue
+                val entryLower = entry.lowercase()
+                if (senderLower == entryLower || senderLower.contains(entryLower)) {
+                    return true
+                }
+                val entryDigits = normalizePhoneDigits(entry)
+                if (entryDigits.length >= 6 && senderDigits.isNotEmpty() && senderDigits == entryDigits) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isGroupExcluded(cleanSender: String, rawTitle: String, excludedGroupsJson: String): Boolean {
+        if (excludedGroupsJson.isBlank() || excludedGroupsJson == "[]") return false
+        return try {
+            val arr = JSONArray(excludedGroupsJson)
+            val senderLower = cleanSender.trim().lowercase()
+            val rawLower = rawTitle.trim().lowercase()
+            for (i in 0 until arr.length()) {
+                val groupName = arr.optString(i, "").trim().lowercase()
+                if (groupName.isEmpty()) continue
+                if (senderLower == groupName || senderLower.contains(groupName) || rawLower.contains(groupName)) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     data class ActionInfo(

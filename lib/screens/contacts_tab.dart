@@ -36,6 +36,90 @@ class _ContactsTabState extends State<ContactsTab> {
     widget.onSettingsChanged();
   }
 
+  Future<void> _addExcludedContact() async {
+    final result = await GlassmorphismModal.showInputModal(
+      context: context,
+      title: 'Tambah Pengecualian Kontak',
+      subtitle: 'Masukkan nama kontak sesuai di WhatsApp atau nomor HP (pisahkan dengan koma jika lebih dari satu).',
+      initialValue: '',
+      hintText: 'Contoh: Bos, +628123456789',
+      maxLines: 2,
+      confirmText: 'Tambah',
+      icon: Icons.person_off_rounded,
+    );
+
+    if (result != null && result.trim().isNotEmpty) {
+      final entries = result
+          .split(RegExp(r'[,;\n]'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (entries.isEmpty) return;
+
+      setState(() {
+        for (final entry in entries) {
+          if (!widget.settings.excludedContacts.any(
+            (e) => e.toLowerCase() == entry.toLowerCase(),
+          )) {
+            widget.settings.excludedContacts.add(entry);
+          }
+        }
+      });
+      await StorageService.saveSettings(widget.settings);
+      widget.onSettingsChanged();
+    }
+  }
+
+  Future<void> _removeExcludedContact(int index) async {
+    setState(() {
+      widget.settings.excludedContacts.removeAt(index);
+    });
+    await StorageService.saveSettings(widget.settings);
+    widget.onSettingsChanged();
+  }
+
+  Future<void> _addExcludedGroup() async {
+    final result = await GlassmorphismModal.showInputModal(
+      context: context,
+      title: 'Mute / Kecualikan Grup',
+      subtitle: 'Masukkan nama grup WhatsApp yang tidak boleh dibalas otomatis oleh bot.',
+      initialValue: '',
+      hintText: 'Contoh: Grup Kerja, Keluarga Besar',
+      maxLines: 2,
+      confirmText: 'Tambah',
+      icon: Icons.notifications_off_rounded,
+    );
+
+    if (result != null && result.trim().isNotEmpty) {
+      final entries = result
+          .split(RegExp(r'[,;\n]'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (entries.isEmpty) return;
+
+      setState(() {
+        for (final entry in entries) {
+          if (!widget.settings.excludedGroups.any(
+            (e) => e.toLowerCase() == entry.toLowerCase(),
+          )) {
+            widget.settings.excludedGroups.add(entry);
+          }
+        }
+      });
+      await StorageService.saveSettings(widget.settings);
+      widget.onSettingsChanged();
+    }
+  }
+
+  Future<void> _removeExcludedGroup(int index) async {
+    setState(() {
+      widget.settings.excludedGroups.removeAt(index);
+    });
+    await StorageService.saveSettings(widget.settings);
+    widget.onSettingsChanged();
+  }
+
   void _editHeader() async {
     final result = await GlassmorphismModal.showInputModal(
       context: context,
@@ -79,6 +163,8 @@ class _ContactsTabState extends State<ContactsTab> {
     final p = IosPalette.of(context);
     final replyTo = widget.settings.replyTo;
     final enableGroups = widget.settings.enableGroups;
+    final excludedContacts = widget.settings.excludedContacts;
+    final excludedGroups = widget.settings.excludedGroups;
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -105,7 +191,7 @@ class _ContactsTabState extends State<ContactsTab> {
               _buildTargetRow(
                 p: p,
                 title: 'Semua Orang',
-                subtitle: 'Balas setiap pesan masuk',
+                subtitle: 'Balas setiap pesan masuk tanpa filter',
                 icon: Icons.public_rounded,
                 iconColor: IosPalette.accent,
                 value: 'all',
@@ -114,7 +200,7 @@ class _ContactsTabState extends State<ContactsTab> {
               _buildTargetRow(
                 p: p,
                 title: 'Daftar Kontak Saya',
-                subtitle: 'Hanya nomor yang tersimpan',
+                subtitle: 'Hanya pengirim yang tersimpan di kontak',
                 icon: Icons.contacts_rounded,
                 iconColor: IosPalette.iosBlue,
                 value: 'contacts',
@@ -122,8 +208,8 @@ class _ContactsTabState extends State<ContactsTab> {
               ),
               _buildTargetRow(
                 p: p,
-                title: 'Kecuali Kontak Saya',
-                subtitle: 'Abaikan kontak pribadi tersimpan',
+                title: 'Kecuali Kontak Tertentu',
+                subtitle: 'Balas semua kecuali nama/nomor di daftar blokir',
                 icon: Icons.person_remove_rounded,
                 iconColor: IosPalette.iosOrange,
                 value: 'except_contacts',
@@ -132,7 +218,7 @@ class _ContactsTabState extends State<ContactsTab> {
               _buildTargetRow(
                 p: p,
                 title: 'Nomor Tak Dikenal Saja',
-                subtitle: 'Hanya nomor baru belum tersimpan',
+                subtitle: 'Hanya nomor baru yang belum tersimpan',
                 icon: Icons.help_rounded,
                 iconColor: IosPalette.iosPurple,
                 value: 'except_phone',
@@ -140,6 +226,22 @@ class _ContactsTabState extends State<ContactsTab> {
               ),
             ],
           ),
+
+          if (replyTo == 'except_contacts') ...[
+            const IosSectionHeader(
+              'Daftar Pengecualian Kontak / Nomor',
+              padding: EdgeInsets.fromLTRB(4, 20, 4, 8),
+            ),
+            _buildExclusionCard(
+              p: p,
+              items: excludedContacts,
+              emptyText: 'Belum ada kontak atau nomor yang dikecualikan.',
+              addLabel: 'Tambah Kontak / Nomor',
+              itemIcon: Icons.person_off_rounded,
+              onAdd: _addExcludedContact,
+              onRemove: _removeExcludedContact,
+            ),
+          ],
 
           const IosSectionHeader('Obrolan Grup', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
           IosGroupedCard(
@@ -186,6 +288,22 @@ class _ContactsTabState extends State<ContactsTab> {
               ),
             ],
           ),
+
+          if (enableGroups || excludedGroups.isNotEmpty) ...[
+            const IosSectionHeader(
+              'Grup yang Di-Mute (Dikecualikan)',
+              padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
+            ),
+            _buildExclusionCard(
+              p: p,
+              items: excludedGroups,
+              emptyText: 'Belum ada grup yang di-mute. Semua grup akan dibalas.',
+              addLabel: 'Tambah Nama Grup',
+              itemIcon: Icons.notifications_off_rounded,
+              onAdd: _addExcludedGroup,
+              onRemove: _removeExcludedGroup,
+            ),
+          ],
 
           const IosSectionHeader('Format Header & Footer', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
           IosGroupedCard(
@@ -278,6 +396,83 @@ class _ContactsTabState extends State<ContactsTab> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildExclusionCard({
+    required IosPalette p,
+    required List<String> items,
+    required String emptyText,
+    required String addLabel,
+    required IconData itemIcon,
+    required VoidCallback onAdd,
+    required Future<void> Function(int index) onRemove,
+  }) {
+    return IosGroupedCard(
+      dividerIndent: 16,
+      children: [
+        if (items.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            child: Text(
+              emptyText,
+              style: TextStyle(fontSize: 13, color: p.textSecondary),
+            ),
+          )
+        else
+          ...List.generate(items.length, (i) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(itemIcon, size: 18, color: IosPalette.iosRed),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      items[i],
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w500,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.remove_circle_outline_rounded,
+                      color: IosPalette.iosRed,
+                      size: 20,
+                    ),
+                    onPressed: () => onRemove(i),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    tooltip: 'Hapus',
+                  ),
+                ],
+              ),
+            );
+          }),
+        InkWell(
+          onTap: onAdd,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(Icons.add_circle_outline_rounded, color: IosPalette.accent, size: 20),
+                const SizedBox(width: 10),
+                Text(
+                  addLabel,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: IosPalette.accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

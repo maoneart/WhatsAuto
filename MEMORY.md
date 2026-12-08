@@ -812,6 +812,11 @@
 - `lib/services/storage_service.dart`: Menghapus seeding data bawaan (`default_hay`, `default_menu`, `Bug/WhatsAuto_...csv`, dan `assets/sample_menu.csv`) agar instalasi baru mulai 100% kosong dan siap impor CSV.
 - `lib/screens/menu_reply_screen.dart`: Mengubah opsi `Reset ke Data Kaido` menjadi `Kosongkan Menu` dan langsung membuka `FilePicker` saat impor CSV.
 
+### 🛡️ Filter Target Kontak & Mute Grup (v1.0.50+51 - 8 Desember 2026)
+- `lib/models/app_settings.dart` & `lib/services/storage_service.dart`: Menambahkan `excludedContacts` dan `excludedGroups` beserta sinkronisasi ke native `SharedPreferences`.
+- `android/app/src/main/kotlin/com/maoneart/maoneauto/MaoneAutoNotificationService.kt`: Mengaktifkan filter `contacts`, `except_contacts` (pencocokan nama & normalisasi digit nomor), `except_phone`, serta mute grup (`excluded_groups`).
+- `lib/screens/contacts_tab.dart`: Menambahkan UI daftar pengecualian kontak/nomor dan mute nama grup.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

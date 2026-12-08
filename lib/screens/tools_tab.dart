@@ -345,7 +345,7 @@ class _ToolsTabState extends State<ToolsTab> {
                 icon: Icons.info_rounded,
                 iconColor: IosPalette.iosBlue,
                 title: 'Tentang Aplikasi',
-                subtitle: 'MaoneAuto v1.0.49',
+                subtitle: 'MaoneAuto v1.0.50',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AboutScreen()),
                 ),
