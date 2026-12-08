@@ -119,7 +119,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             // 2. Baca pengaturan dari Flutter SharedPreferences
             val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val isEnabled = prefs.getBoolean("flutter.is_auto_reply_enabled", true)
+            val isEnabled = prefs.getBoolean("flutter.is_auto_reply_enabled", false)
             if (!isEnabled) {
                 ServiceLogManager.log("⏸️ Abaikan: Balasan Otomatis sedang MATI di sakelar aplikasi")
                 return

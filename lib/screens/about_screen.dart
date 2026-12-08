@@ -5,7 +5,7 @@ import '../theme/ios_theme.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String appVersion = 'v1.0.51';
+  static const String appVersion = 'v1.0.52';
   static const String developerName = 'Hermawan (MaoneArt)';
   static const String languageFramework = 'Flutter (Dart) & Native Android (Kotlin)';
 

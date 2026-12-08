@@ -26,7 +26,7 @@ class AppSettings {
   List<String> excludedGroups;
 
   AppSettings({
-    this.isAutoReplyEnabled = true,
+    this.isAutoReplyEnabled = false,
     this.defaultReply = 'Halo! Saya menggunakan Aplikasi MaoneAuto.',
     this.replyTo = 'all',
     this.enableGroups = false,
@@ -89,7 +89,7 @@ class AppSettings {
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-    isAutoReplyEnabled: json['isAutoReplyEnabled'] ?? true,
+    isAutoReplyEnabled: json['isAutoReplyEnabled'] ?? false,
     defaultReply: json['defaultReply'] ?? 'Halo! Saya menggunakan Aplikasi MaoneAuto.',
     replyTo: json['replyTo'] ?? 'all',
     enableGroups: json['enableGroups'] ?? false,
