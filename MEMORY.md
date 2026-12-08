@@ -782,6 +782,18 @@
      - Memperbarui pengiriman simulasi chat menggunakan `processMessageAsync` sehingga balasan nyata Google Apps Script (`🏓 Pong! Webhook Google Apps Script aktif...`) langsung muncul di layar simulator.
 - **Versi**: Dinaikkan ke `v1.0.33+34`.
 
+### 📥📤 Impor & Ekspor CSV Balasan Kata Kunci (v1.0.46+47 - 8 Desember 2026)
+- **Konteks & Masalah**:
+  - Layar **Balasan Kata Kunci** (`KeywordReplyListScreen`) belum memiliki fitur Impor/Ekspor/Bagikan CSV seperti pada Menu Balas.
+- **Implementasi**:
+  1. `lib/services/csv_service.dart`:
+     - Menambahkan `parseKeywordRepliesCsv` (mendukung normalisasi BOM/CRLF, auto-deteksi header, format 2 kolom sederhana hingga 8 kolom lengkap).
+     - Menambahkan `exportKeywordRepliesToCsv`, `saveKeywordCsvToDownload` (`/sdcard/Download/WhatsAuto_Keywords_<ts>.csv`), dan `saveKeywordCsvTemp` untuk Share Sheet.
+  2. `lib/screens/keyword_reply_list_screen.dart`:
+     - Mengubah tombol `more_vert` menjadi `PopupMenuButton` dengan opsi **Impor File CSV**, **Ekspor ke CSV**, **Bagikan CSV**, dan **Panduan Format CSV**.
+     - Menambahkan bottom sheet pemilihan mode impor (**Gabungkan dengan Daftar Saat Ini** vs **Ganti Semua Daftar**) bila daftar kata kunci sudah terisi.
+- **Versi**: Dinaikkan ke `v1.0.46+47`.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

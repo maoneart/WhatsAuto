@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/keyword_reply.dart';
 import '../models/app_settings.dart';
+import '../services/csv_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/glassmorphism_modal.dart';
 import 'add_edit_keyword_reply_screen.dart';
@@ -105,6 +110,297 @@ class _KeywordReplyListScreenState extends State<KeywordReplyListScreen> {
       });
       await StorageService.saveKeywordReplies(_rules);
     }
+  }
+
+  Future<void> _importCsvAction() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv'],
+      );
+      if (result == null || result.files.single.path == null) return;
+
+      final file = File(result.files.single.path!);
+      final bytes = await file.readAsBytes();
+      final content = utf8.decode(bytes, allowMalformed: true);
+      final imported = CsvService.parseKeywordRepliesCsv(content);
+
+      if (imported.isEmpty) {
+        if (mounted) {
+          GlassmorphismModal.showAlertModal(
+            context: context,
+            title: 'Data CSV Kosong',
+            message: 'Tidak ada aturan kata kunci yang valid ditemukan di file CSV tersebut.',
+            icon: Icons.warning_amber_rounded,
+            iconColor: Colors.amber,
+          );
+        }
+        return;
+      }
+
+      if (_rules.isEmpty) {
+        setState(() {
+          _rules = imported;
+        });
+        await StorageService.saveKeywordReplies(_rules);
+        if (mounted) {
+          GlassmorphismModal.showAlertModal(
+            context: context,
+            title: 'Impor Berhasil',
+            message: 'Sukses memuat ${imported.length} aturan kata kunci dari file CSV.',
+          );
+        }
+        return;
+      }
+
+      if (!mounted) return;
+      _showImportModeSheet(imported);
+    } catch (e) {
+      if (mounted) {
+        GlassmorphismModal.showAlertModal(
+          context: context,
+          title: 'Gagal Impor',
+          message: 'Error saat membaca file CSV: $e',
+          icon: Icons.error_outline,
+          iconColor: const Color(0xFFEF4444),
+        );
+      }
+    }
+  }
+
+  void _showImportModeSheet(List<KeywordReply> imported) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1F2C34),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Impor ${imported.length} Kata Kunci',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white70),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Saat ini sudah ada ${_rules.length} aturan tersimpan. Pilih metode impor:',
+                  style: const TextStyle(fontSize: 13, color: Colors.white60),
+                ),
+                const SizedBox(height: 14),
+                InkWell(
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    setState(() {
+                      _rules.addAll(imported);
+                    });
+                    await StorageService.saveKeywordReplies(_rules);
+                    if (mounted) {
+                      GlassmorphismModal.showAlertModal(
+                        context: context,
+                        title: 'Impor Berhasil',
+                        message:
+                            'Berhasil menambahkan ${imported.length} aturan baru. Total sekarang: ${_rules.length} aturan.',
+                      );
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00A884).withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.playlist_add, color: Color(0xFF00A884), size: 24),
+                        ),
+                        const SizedBox(width: 16),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Gabungkan dengan Daftar Saat Ini',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Tambahkan data CSV tanpa menghapus aturan yang sudah ada.',
+                                style: TextStyle(fontSize: 13, color: Colors.white60),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Divider(color: Colors.white.withOpacity(0.08), height: 1),
+                InkWell(
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    setState(() {
+                      _rules = imported;
+                    });
+                    await StorageService.saveKeywordReplies(_rules);
+                    if (mounted) {
+                      GlassmorphismModal.showAlertModal(
+                        context: context,
+                        title: 'Impor Berhasil',
+                        message: 'Daftar kata kunci diganti dengan ${imported.length} aturan dari CSV.',
+                      );
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.swap_horiz, color: Colors.amber, size: 24),
+                        ),
+                        const SizedBox(width: 16),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Ganti Semua Daftar',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Hapus daftar lama dan gunakan seluruh data dari file CSV.',
+                                style: TextStyle(fontSize: 13, color: Colors.white60),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _exportCsvAction() async {
+    if (_rules.isEmpty) {
+      GlassmorphismModal.showAlertModal(
+        context: context,
+        title: 'Daftar Kosong',
+        message: 'Belum ada aturan kata kunci untuk diekspor ke CSV.',
+        icon: Icons.info_outline,
+        iconColor: Colors.amber,
+      );
+      return;
+    }
+
+    try {
+      final path = await CsvService.saveKeywordCsvToDownload(_rules);
+      if (mounted) {
+        GlassmorphismModal.showAlertModal(
+          context: context,
+          title: 'Ekspor Berhasil',
+          message: '${_rules.length} aturan kata kunci berhasil diekspor ke:\n$path',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        GlassmorphismModal.showAlertModal(
+          context: context,
+          title: 'Gagal Ekspor',
+          message: 'Error saat mengekspor CSV: $e',
+          icon: Icons.error_outline,
+          iconColor: const Color(0xFFEF4444),
+        );
+      }
+    }
+  }
+
+  Future<void> _shareCsvAction() async {
+    if (_rules.isEmpty) {
+      GlassmorphismModal.showAlertModal(
+        context: context,
+        title: 'Daftar Kosong',
+        message: 'Belum ada aturan kata kunci untuk dibagikan.',
+        icon: Icons.info_outline,
+        iconColor: Colors.amber,
+      );
+      return;
+    }
+
+    try {
+      final path = await CsvService.saveKeywordCsvTemp(_rules);
+      await Share.shareXFiles(
+        [XFile(path)],
+        text: 'Daftar Balasan Kata Kunci MaoneAuto (${_rules.length} aturan)',
+      );
+    } catch (e) {
+      if (mounted) {
+        GlassmorphismModal.showAlertModal(
+          context: context,
+          title: 'Gagal Membagikan',
+          message: 'Error saat membagikan file CSV: $e',
+          icon: Icons.error_outline,
+          iconColor: const Color(0xFFEF4444),
+        );
+      }
+    }
+  }
+
+  void _showCsvFormatInfo() {
+    GlassmorphismModal.showAlertModal(
+      context: context,
+      title: 'Panduan Format CSV Kata Kunci',
+      message:
+          'Format kolom CSV yang didukung:\n'
+          '1. Kata Kunci (wajib, pisah variasi dengan // atau koma)\n'
+          '2. Balasan\n'
+          '3. Pencocokan (Cocokan Tepat / Mengandung)\n'
+          '4. Aktif (Aktif / Nonaktif)\n\n'
+          'File CSV sederhana 2 kolom (Kata Kunci, Balasan) juga langsung bisa diimpor.',
+    );
   }
 
   void _showGenerateModal() {
@@ -317,16 +613,57 @@ class _KeywordReplyListScreenState extends State<KeywordReplyListScreen> {
             },
             tooltip: 'Riwayat',
           ),
-          IconButton(
+          PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, color: Colors.white70),
-            onPressed: () {
-              GlassmorphismModal.showAlertModal(
-                context: context,
-                title: 'Kelola Balasan Kata Kunci',
-                message:
-                    'Gunakan tombol Tambah (+) untuk membuat aturan baru, atau tombol Pensil untuk menghasilkan dari gambar/web.',
-              );
+            color: const Color(0xFF1F2C34),
+            onSelected: (val) {
+              if (val == 'import') _importCsvAction();
+              if (val == 'export') _exportCsvAction();
+              if (val == 'share') _shareCsvAction();
+              if (val == 'info') _showCsvFormatInfo();
             },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(
+                value: 'import',
+                child: Row(
+                  children: [
+                    Icon(Icons.file_upload_outlined, color: Color(0xFF00A884), size: 20),
+                    SizedBox(width: 10),
+                    Text('Impor File CSV', style: TextStyle(color: Colors.white)),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                child: Row(
+                  children: [
+                    Icon(Icons.file_download_outlined, color: Color(0xFF00A884), size: 20),
+                    SizedBox(width: 10),
+                    Text('Ekspor ke CSV', style: TextStyle(color: Colors.white)),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'share',
+                child: Row(
+                  children: [
+                    Icon(Icons.share_outlined, color: Color(0xFF00A884), size: 20),
+                    SizedBox(width: 10),
+                    Text('Bagikan CSV', style: TextStyle(color: Colors.white)),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'info',
+                child: Row(
+                  children: [
+                    Icon(Icons.help_outline, color: Colors.white70, size: 20),
+                    SizedBox(width: 10),
+                    Text('Panduan Format CSV', style: TextStyle(color: Colors.white)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
