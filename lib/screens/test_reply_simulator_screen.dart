@@ -1,8 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/menu_node.dart';
 import '../models/app_settings.dart';
 import '../services/storage_service.dart';
 import '../services/auto_reply_engine.dart';
+import '../theme/ios_theme.dart';
 
 class TestReplySimulatorScreen extends StatefulWidget {
   const TestReplySimulatorScreen({super.key});
@@ -160,36 +162,46 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = IosPalette.of(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFF0B141B),
+      backgroundColor: p.bg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF111B21),
-        elevation: 1,
+        backgroundColor: p.surface,
+        elevation: 0,
         titleSpacing: 0,
+        shape: Border(
+          bottom: BorderSide(color: p.divider.withOpacity(0.5), width: 0.5),
+        ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: Icon(CupertinoIcons.back, color: p.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Row(
           children: [
             const CircleAvatar(
-              radius: 18,
-              backgroundColor: Color(0xFF00A884),
-              child: Icon(Icons.smart_toy, color: Colors.white, size: 20),
+              radius: 17,
+              backgroundColor: IosPalette.accent,
+              child: Icon(CupertinoIcons.bolt_fill, color: Colors.white, size: 17),
             ),
             const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Tanggapan Uji (Bot Kaido)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                Text(
+                  'Tanggapan Uji',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
                 ),
                 Text(
-                  _getAiStatusSubtitle(),
+                  _isSimulatingGroup ? 'Mode Grup' : 'Mode Pribadi',
                   style: TextStyle(
-                    fontSize: 12,
-                    color: _isAiActiveForCurrentMode() ? const Color(0xFF00A884) : const Color(0xFF94A3B8),
+                    fontSize: 11.5,
+                    color: _isAiActiveForCurrentMode() ? IosPalette.accent : p.textSecondary,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -197,128 +209,101 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
           ],
         ),
         actions: [
-          // Switch Simulasi Japri / Grup
-          InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () {
-              setState(() {
-                _isSimulatingGroup = !_isSimulatingGroup;
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    _isSimulatingGroup
-                        ? 'Simulasi beralih ke Mode Grup (👥)'
-                        : 'Simulasi beralih ke Mode Pribadi / Japri (👤)',
-                  ),
-                  duration: const Duration(milliseconds: 900),
-                  backgroundColor: const Color(0xFF111B21),
-                ),
-              );
+          PopupMenuButton<String>(
+            icon: Icon(CupertinoIcons.ellipsis_circle, color: p.textPrimary, size: 22),
+            color: p.surface,
+            onSelected: (val) {
+              if (val == 'toggle_mode') {
+                setState(() {
+                  _isSimulatingGroup = !_isSimulatingGroup;
+                });
+              } else if (val == 'reset') {
+                _resetChat();
+              }
             },
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: _isSimulatingGroup
-                    ? const Color(0xFF38BDF8).withOpacity(0.2)
-                    : const Color(0xFF10B981).withOpacity(0.2),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _isSimulatingGroup ? const Color(0xFF38BDF8) : const Color(0xFF10B981),
-                  width: 1,
+            itemBuilder: (ctx) => [
+              PopupMenuItem(
+                value: 'toggle_mode',
+                child: Row(
+                  children: [
+                    Icon(
+                      _isSimulatingGroup ? CupertinoIcons.person : CupertinoIcons.person_3,
+                      color: IosPalette.accent,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _isSimulatingGroup ? 'Ganti ke Mode Pribadi' : 'Ganti ke Mode Grup',
+                      style: TextStyle(color: p.textPrimary, fontSize: 14),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _isSimulatingGroup ? Icons.groups_rounded : Icons.person_rounded,
-                    size: 16,
-                    color: _isSimulatingGroup ? const Color(0xFF38BDF8) : const Color(0xFF10B981),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    _isSimulatingGroup ? 'Grup' : 'Japri',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: _isSimulatingGroup ? const Color(0xFF38BDF8) : const Color(0xFF10B981),
+              PopupMenuItem(
+                value: 'reset',
+                child: Row(
+                  children: [
+                    const Icon(CupertinoIcons.refresh, color: IosPalette.iosBlue, size: 19),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Reset Obrolan',
+                      style: TextStyle(color: p.textPrimary, fontSize: 14),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white70),
-            onPressed: _resetChat,
-            tooltip: 'Reset Simulasi',
-          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF00A884)))
+          ? const Center(child: CircularProgressIndicator(color: IosPalette.accent))
           : Column(
               children: [
-                // Quick Action Chips (Shortcut Angka)
-                Container(
-                  color: const Color(0xFF111B21),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _buildQuickChip('menu', () => _sendMessage('menu')),
-                        const SizedBox(width: 6),
-                        _buildQuickChip('1', () => _sendMessage('1')),
-                        const SizedBox(width: 6),
-                        _buildQuickChip('2', () => _sendMessage('2')),
-                        const SizedBox(width: 6),
-                        _buildQuickChip('3', () => _sendMessage('3')),
-                        const SizedBox(width: 6),
-                        _buildQuickChip('0 (Kembali)', () => _sendMessage('0')),
-                        const SizedBox(width: 6),
-                        _buildQuickChip('keluar', () => _sendMessage('keluar')),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // Area Bubble Chat
+                // Area Bubble Chat (Bersih seperti WhatsApp / iMessage)
                 Expanded(
                   child: ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
                     itemCount: _messages.length,
                     itemBuilder: (ctx, index) {
                       final msg = _messages[index];
-                      return _buildMessageBubble(msg);
+                      return _buildMessageBubble(p, msg);
                     },
                   ),
                 ),
 
                 // Bottom Input Bar
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  color: const Color(0xFF111B21),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(
+                      top: BorderSide(color: p.divider.withOpacity(0.5), width: 0.5),
+                    ),
+                  ),
                   child: SafeArea(
                     child: Row(
                       children: [
                         Expanded(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: const Color(0xFF1F2C34),
-                              borderRadius: BorderRadius.circular(24),
+                              color: p.bg,
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: p.divider.withOpacity(0.45),
+                                width: 0.5,
+                              ),
                             ),
                             child: TextField(
                               controller: _textController,
-                              style: const TextStyle(color: Colors.white),
+                              style: TextStyle(color: p.textPrimary, fontSize: 14.5),
                               onSubmitted: _sendMessage,
                               decoration: InputDecoration(
-                                hintText: 'Ketik pesan / nomor menu...',
-                                hintStyle: TextStyle(color: Colors.white.withOpacity(0.4)),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                hintText: 'Ketik pesan...',
+                                hintStyle: TextStyle(color: p.textSecondary),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                 border: InputBorder.none,
                               ),
                             ),
@@ -326,10 +311,10 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
                         ),
                         const SizedBox(width: 8),
                         CircleAvatar(
-                          radius: 23,
-                          backgroundColor: const Color(0xFF00A884),
+                          radius: 21,
+                          backgroundColor: IosPalette.accent,
                           child: IconButton(
-                            icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                            icon: const Icon(CupertinoIcons.arrow_up, color: Colors.white, size: 20),
                             onPressed: () => _sendMessage(_textController.text),
                           ),
                         ),
@@ -342,70 +327,51 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
     );
   }
 
-  Widget _buildQuickChip(String label, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1F2C34),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withOpacity(0.12)),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(color: Color(0xFF00A884), fontWeight: FontWeight.bold, fontSize: 13),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMessageBubble(_ChatMessage msg) {
+  Widget _buildMessageBubble(IosPalette p, _ChatMessage msg) {
     final isUser = msg.isUser;
+    final bubbleColor = isUser ? IosPalette.accent : p.surface;
+    final textColor = isUser ? Colors.white : p.textPrimary;
+    final timeColor = isUser ? Colors.white.withOpacity(0.75) : p.textSecondary;
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.82,
+          maxWidth: MediaQuery.of(context).size.width * 0.78,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isUser ? const Color(0xFF005D4B) : const Color(0xFF1F2C34),
+          color: bubbleColor,
           borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(14),
-            topRight: const Radius.circular(14),
-            bottomLeft: Radius.circular(isUser ? 14 : 2),
-            bottomRight: Radius.circular(isUser ? 2 : 14),
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(isUser ? 18 : 4),
+            bottomRight: Radius.circular(isUser ? 4 : 18),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.15),
-              blurRadius: 3,
-              offset: const Offset(0, 1),
-            ),
-          ],
+          border: (!isUser && !p.isDark)
+              ? Border.all(color: Colors.black.withOpacity(0.05), width: 0.5)
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               msg.text,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                height: 1.4,
+              style: TextStyle(
+                color: textColor,
+                fontSize: 14.5,
+                height: 1.38,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Align(
               alignment: Alignment.bottomRight,
               child: Text(
                 msg.time,
                 style: TextStyle(
-                  color: Colors.white.withOpacity(0.5),
-                  fontSize: 11,
+                  color: timeColor,
+                  fontSize: 10.5,
                 ),
               ),
             ),

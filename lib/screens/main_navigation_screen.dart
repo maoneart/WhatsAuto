@@ -1,7 +1,10 @@
+import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/app_settings.dart';
 import '../services/storage_service.dart';
+import '../theme/ios_theme.dart';
 import '../widgets/glassmorphism_modal.dart';
 import 'home_tab.dart';
 import 'contacts_tab.dart';
@@ -111,11 +114,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
 
   @override
   Widget build(BuildContext context) {
+    final p = IosPalette.of(context);
+
     if (_isLoading) {
-      return const Scaffold(
-        backgroundColor: Color(0xFF0B141B),
-        body: Center(
-          child: CircularProgressIndicator(color: Color(0xFF00A884)),
+      return Scaffold(
+        backgroundColor: p.bg,
+        body: const Center(
+          child: CircularProgressIndicator(color: IosPalette.accent),
         ),
       );
     }
@@ -142,41 +147,47 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     ];
 
     return Scaffold(
+      backgroundColor: p.bg,
       body: tabs[_currentIndex],
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF111B21),
-          border: Border(
-            top: BorderSide(color: Colors.white.withOpacity(0.06), width: 1),
+      bottomNavigationBar: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.navBarBg,
+              border: Border(
+                top: BorderSide(color: p.divider.withOpacity(0.5), width: 0.5),
+              ),
+            ),
+            child: BottomNavigationBar(
+              currentIndex: _currentIndex,
+              onTap: (index) => setState(() => _currentIndex = index),
+              backgroundColor: Colors.transparent,
+              selectedItemColor: IosPalette.accent,
+              unselectedItemColor: p.textSecondary,
+              selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11),
+              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 11),
+              type: BottomNavigationBarType.fixed,
+              elevation: 0,
+              items: const [
+                BottomNavigationBarItem(
+                  icon: Icon(CupertinoIcons.house),
+                  activeIcon: Icon(CupertinoIcons.house_fill),
+                  label: 'Beranda',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(CupertinoIcons.person_2),
+                  activeIcon: Icon(CupertinoIcons.person_2_fill),
+                  label: 'Kontak',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(CupertinoIcons.square_grid_2x2),
+                  activeIcon: Icon(CupertinoIcons.square_grid_2x2_fill),
+                  label: 'Alat',
+                ),
+              ],
+            ),
           ),
-        ),
-        child: BottomNavigationBar(
-          currentIndex: _currentIndex,
-          onTap: (index) => setState(() => _currentIndex = index),
-          backgroundColor: const Color(0xFF111B21),
-          selectedItemColor: const Color(0xFF00A884),
-          unselectedItemColor: const Color(0xFF8696A0),
-          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-          unselectedLabelStyle: const TextStyle(fontSize: 12),
-          type: BottomNavigationBarType.fixed,
-          elevation: 0,
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.home_outlined),
-              activeIcon: Icon(Icons.home),
-              label: 'Beranda',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.people_outline),
-              activeIcon: Icon(Icons.people),
-              label: 'Kontak',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.widgets_outlined),
-              activeIcon: Icon(Icons.widgets),
-              label: 'Alat',
-            ),
-          ],
         ),
       ),
     );

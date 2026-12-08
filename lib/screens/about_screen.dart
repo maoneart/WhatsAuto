@@ -1,11 +1,12 @@
-import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/ios_theme.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const String appVersion = 'v1.0.45';
+  static const String appVersion = 'v1.0.47';
   static const String developerName = 'Hermawan (MaoneArt)';
   static const String languageFramework = 'Flutter (Dart) & Native Android (Kotlin)';
 
@@ -18,26 +19,24 @@ class AboutScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = IosPalette.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF0B141B),
+      backgroundColor: p.bg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF111B21),
+        backgroundColor: p.bg,
         elevation: 0,
-        title: const Text(
+        leading: IconButton(
+          icon: Icon(CupertinoIcons.back, color: p.textPrimary),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
           'Tentang Aplikasi',
           style: TextStyle(
             fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
           ),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.close_rounded, color: Colors.white70),
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Tutup',
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),

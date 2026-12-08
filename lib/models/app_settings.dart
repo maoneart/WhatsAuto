@@ -21,6 +21,7 @@ class AppSettings {
   String replyFooterText;
   int replyDelaySeconds;
   String replyTimeMode; // 'instantly', 'once', 'delay', 'pause'
+  bool isDarkMode;
 
   AppSettings({
     this.isAutoReplyEnabled = true,
@@ -44,6 +45,7 @@ class AppSettings {
     this.replyFooterText = '_Terkirim via MaoneAuto_',
     this.replyDelaySeconds = 0,
     this.replyTimeMode = 'instantly',
+    this.isDarkMode = true,
     Map<String, bool>? supportedApps,
   }) : supportedApps = supportedApps ?? {
           'WhatsApp': true,
@@ -74,6 +76,7 @@ class AppSettings {
     'replyFooterText': replyFooterText,
     'replyDelaySeconds': replyDelaySeconds,
     'replyTimeMode': replyTimeMode,
+    'isDarkMode': isDarkMode,
     'supportedApps': supportedApps,
   };
 
@@ -99,6 +102,7 @@ class AppSettings {
     replyFooterText: json['replyFooterText'] ?? '_Terkirim via MaoneAuto_',
     replyDelaySeconds: json['replyDelaySeconds'] ?? 0,
     replyTimeMode: json['replyTimeMode'] ?? 'instantly',
+    isDarkMode: json['isDarkMode'] ?? true,
     supportedApps: (json['supportedApps'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as bool)) ?? {
       'WhatsApp': true,
       'WhatsApp Business': true,

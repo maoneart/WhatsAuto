@@ -794,6 +794,20 @@
      - Menambahkan bottom sheet pemilihan mode impor (**Gabungkan dengan Daftar Saat Ini** vs **Ganti Semua Daftar**) bila daftar kata kunci sudah terisi.
 - **Versi**: Dinaikkan ke `v1.0.46+47`.
 
+### 🎨 Apple / iOS Minimalist UI, Dark/White Theme, Pengaturan & Clear Simulator (v1.0.47+48 - 8 Desember 2026)
+- **Implementasi**:
+  1. `lib/theme/ios_theme.dart`:
+     - Menambahkan sistem desain Apple / iOS (`IosPalette`, `IosTheme`, `IosSectionHeader`, `IosGroupedCard`, `IosIconBadge`, `IosListRow`) untuk Dark Mode (`#000000` / `#1C1C1E`) dan White/Light Mode (`#F2F2F7` / `#FFFFFF`).
+  2. `lib/models/app_settings.dart` & `lib/main.dart`:
+     - Menambahkan `isDarkMode` persisten dan `appDarkModeNotifier` agar pergantian tema berjalan instan tanpa restart.
+  3. `lib/screens/settings_screen.dart`:
+     - Menambahkan halaman **Pengaturan** khusus untuk memilih tema Dark/White, akses notifikasi, status gateway, dan **Tentang MaoneAuto**.
+  4. `lib/screens/main_navigation_screen.dart`, `home_tab.dart`, `contacts_tab.dart`, `tools_tab.dart`, `glassmorphism_modal.dart`:
+     - Merapikan seluruh tab agar tenang dan tidak ramai dengan gaya iOS Inset Grouped + frosted translucent tab bar.
+  5. `lib/screens/test_reply_simulator_screen.dart`:
+     - Membersihkan header yang sumpek serta menghapus shortcut chip `1 2 3 menu` agar tampilan murni seperti chat WhatsApp.
+- **Versi**: Dinaikkan ke `v1.0.47+48`.
+
 ---
 
 ## 📋 Active Tasks / Next Steps
