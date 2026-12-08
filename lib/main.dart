@@ -14,9 +14,16 @@ void main() async {
   final settings = await StorageService.loadSettings();
   appDarkModeNotifier.value = settings.isDarkMode;
 
-  SystemChrome.setSystemUIOverlayStyle(buildSystemUiStyle(settings.isDarkMode));
+  _applySystemUiBoth(settings.isDarkMode);
 
   runApp(const WhatsAutoApp());
+}
+
+const MethodChannel _uiPlatformChannel = MethodChannel('com.maoneart.maoneauto/service');
+
+void _applySystemUiBoth(bool isDark) {
+  SystemChrome.setSystemUIOverlayStyle(buildSystemUiStyle(isDark));
+  _uiPlatformChannel.invokeMethod('setSystemUiMode', {'isDark': isDark}).catchError((_) {});
 }
 
 SystemUiOverlayStyle buildSystemUiStyle(bool isDark) {
@@ -40,7 +47,7 @@ class WhatsAutoApp extends StatelessWidget {
       valueListenable: appDarkModeNotifier,
       builder: (context, isDark, _) {
         final overlayStyle = buildSystemUiStyle(isDark);
-        SystemChrome.setSystemUIOverlayStyle(overlayStyle);
+        _applySystemUiBoth(isDark);
 
         return MaterialApp(
           title: 'MaoneAuto',

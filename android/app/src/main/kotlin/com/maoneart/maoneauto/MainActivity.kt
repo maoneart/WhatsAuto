@@ -4,18 +4,55 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.text.TextUtils
 import android.util.Log
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.maoneart.maoneauto/service"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val isDark = prefs.getBoolean("flutter.is_dark_mode", true)
+        applyNativeSystemUi(isDark)
+    }
+
+    private fun applyNativeSystemUi(isDark: Boolean) {
+        runOnUiThread {
+            try {
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                @Suppress("DEPRECATION")
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+
+                @Suppress("DEPRECATION")
+                window.statusBarColor = if (isDark) Color.BLACK else Color.parseColor("#F2F2F7")
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = if (isDark) Color.parseColor("#161618") else Color.parseColor("#F9F9FB")
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                    window.isStatusBarContrastEnforced = false
+                }
+
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
+            } catch (e: Exception) {
+                Log.w("MainActivity", "applyNativeSystemUi error: ${e.message}")
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -70,6 +107,11 @@ class MainActivity: FlutterActivity() {
                 }
                 "clearServiceLogs" -> {
                     ServiceLogManager.clearLogs()
+                    result.success(true)
+                }
+                "setSystemUiMode" -> {
+                    val isDark = call.argument<Boolean>("isDark") ?: true
+                    applyNativeSystemUi(isDark)
                     result.success(true)
                 }
                 "simulateTestMessage" -> {

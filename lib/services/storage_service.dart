@@ -56,6 +56,7 @@ class StorageService {
     await prefs.setString('reply_footer_text', settings.replyFooterText);
     await prefs.setInt('reply_delay_seconds', settings.replyDelaySeconds);
     await prefs.setString('reply_time_mode', settings.replyTimeMode);
+    await prefs.setBool('is_dark_mode', settings.isDarkMode);
     await prefs.setString('excluded_contacts', json.encode(settings.excludedContacts));
     await prefs.setString('excluded_groups', json.encode(settings.excludedGroups));
     await prefs.setString('supported_apps', json.encode(settings.supportedApps));
