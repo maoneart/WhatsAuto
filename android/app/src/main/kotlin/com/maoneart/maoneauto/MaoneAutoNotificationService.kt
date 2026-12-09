@@ -1202,11 +1202,20 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 }
             }
 
-            // F. Pesan biasa di luar menu -> Balas dengan balasan default (kecuali user mengaktifkan only_reply_keywords)
+            // F. Pesan biasa di luar menu -> Balas dengan balasan default (1x per kontak baru atau setelah 7 hari tidak ada chat)
             if (onlyKeywords) {
                 return null
             }
-            return formatTags(defaultReply, sender, cleanMsg)
+            val defaultLastKey = "flutter.default_replied_ms_$sender"
+            val prevDefaultMs = prefs.getLong(defaultLastKey, 0L)
+            val isFirstDefault = prevChatMs == 0L && prevDefaultMs == 0L
+            val isInactiveSevenDaysDefault = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
+            if (isFirstDefault || isInactiveSevenDaysDefault) {
+                prefs.edit().putLong(defaultLastKey, nowMs).apply()
+                return formatTags(defaultReply, sender, cleanMsg)
+            }
+            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$cleanSender' (sudah disapa dalam 7 hari terakhir)")
+            return null
         } catch (e: Exception) {
             Log.e(TAG, "Error in computeReply: ${e.message}")
             if (onlyKeywords) {

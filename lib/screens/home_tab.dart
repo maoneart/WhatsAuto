@@ -273,7 +273,7 @@ class _HomeTabState extends State<HomeTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Hanya Balas Kata Kunci',
+                            'Balas Pesan Default',
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w500,
@@ -282,9 +282,9 @@ class _HomeTabState extends State<HomeTab> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            widget.settings.onlyReplyKeywords
-                                ? 'Abaikan pesan yang tidak cocok kata kunci'
-                                : 'Balas semua pesan dengan teks default',
+                            !widget.settings.onlyReplyKeywords
+                                ? 'Aktif — Kirim 1x saat chat baru / jeda 7 hari'
+                                : 'Nonaktif — Hanya membalas kata kunci & menu',
                             style: TextStyle(fontSize: 12, color: p.textSecondary),
                           ),
                         ],
@@ -292,11 +292,11 @@ class _HomeTabState extends State<HomeTab> {
                     ),
                     const SizedBox(width: 8),
                     CupertinoSwitch(
-                      value: widget.settings.onlyReplyKeywords,
+                      value: !widget.settings.onlyReplyKeywords,
                       activeTrackColor: IosPalette.accent,
                       onChanged: (val) async {
                         setState(() {
-                          widget.settings.onlyReplyKeywords = val;
+                          widget.settings.onlyReplyKeywords = !val;
                         });
                         await StorageService.saveSettings(widget.settings);
                         widget.onSettingsChanged();

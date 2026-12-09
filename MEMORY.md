@@ -27,6 +27,12 @@
 ---
 
 ## 🚀 Recent Milestones
+### 🔁 Sakelar Balas Pesan Default (ON/OFF) & Aturan 1x per 7 Hari (v1.0.55+56 - 9 Desember 2026)
+- **Perubahan**:
+  1. **`home_tab.dart`**: Mengubah sakelar *"Hanya Balas Kata Kunci"* menjadi **"Balas Pesan Default"** (ON = aktifkan balasan default, OFF = nonaktifkan balasan default / hanya kata kunci & menu) agar intuitif dan tidak membingungkan.
+  2. **`MaoneAutoNotificationService.kt`**: Menerapkan aturan 7 hari pada **Balasan Default** — saat aktif, balasan default hanya dikirim **1 kali** ketika kontak baru pertama kali WA atau setelah **≥ 7 hari tidak ada chat** dari kontak tersebut.
+  3. **`pubspec.yaml`**: Bump versi ke `1.0.55+56`.
+
 ### 👋 Logika Welcome Message 7 Hari Tidak Aktif (v1.0.54+55 - 9 Desember 2026)
 - **Perubahan**:
   1. **`MaoneAutoNotificationService.kt`**: Menyimpan timestamp chat masuk terakhir per pengirim (`flutter.last_chat_ms_$sender`) di setiap pemanggilan `computeReply`. Pesan sambutan (*Welcome Message*) kini dikirim otomatis jika pengirim baru pertama kali chat (`prevChatMs == 0L && !wasWelcomed`) **atau** sudah tidak mengirim pesan selama ≥ 7 hari (`nowMs - prevChatMs >= 7 hari`).
