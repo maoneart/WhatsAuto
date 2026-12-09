@@ -27,6 +27,12 @@
 ---
 
 ## 🚀 Recent Milestones
+### 🔇 Semua Sakelar Utama OFF saat Pertama Kali Install (v1.0.56+57 - 9 Desember 2026)
+- **Perubahan**:
+  1. **`app_settings.dart`**: Mengubah default `onlyReplyKeywords = true` (sehingga sakelar **"Balas Pesan Default"** = **OFF**) dan `isKeywordReplyEnabled = false` (sakelar **Balasan Kata Kunci** = **OFF**) agar seluruh sakelar fitur balasan berada dalam kondisi **OFF** saat pertama kali pasang.
+  2. **`MaoneAutoNotificationService.kt`**: Menyelaraskan fallback default `flutter.only_reply_keywords` (`true`) dan `flutter.is_keyword_reply_enabled` (`false`).
+  3. **`pubspec.yaml`**: Bump versi ke `1.0.56+57`.
+
 ### 🔁 Sakelar Balas Pesan Default (ON/OFF) & Aturan 1x per 7 Hari (v1.0.55+56 - 9 Desember 2026)
 - **Perubahan**:
   1. **`home_tab.dart`**: Mengubah sakelar *"Hanya Balas Kata Kunci"* menjadi **"Balas Pesan Default"** (ON = aktifkan balasan default, OFF = nonaktifkan balasan default / hanya kata kunci & menu) agar intuitif dan tidak membingungkan.

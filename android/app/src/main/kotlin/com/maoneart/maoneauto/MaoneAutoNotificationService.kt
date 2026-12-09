@@ -737,7 +737,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val compactMsg = cleanMsg.replace(Regex("[ ?!.\\n]"), "").trim().lowercase()
         val paddedMsg = " $normalizedMsg "
         val defaultReply = prefs.getString("flutter.default_reply", "Halo! Terima kasih telah menghubungi kami.") ?: "Halo!"
-        val onlyKeywords = prefs.getBoolean("flutter.only_reply_keywords", false)
+        val onlyKeywords = prefs.getBoolean("flutter.only_reply_keywords", true)
 
         val isAiReplyEnabled = prefs.getBoolean("flutter.ai_reply_enabled", false)
         val aiReplyPersonal = prefs.getBoolean("flutter.ai_reply_personal", true)
@@ -809,7 +809,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             // FASE 1: Cek Balasan Kata Kunci (Keyword Replies) TERLEBIH DAHULU
             // Persis WhatsAuto resmi: kata kunci selalu memiliki prioritas lebih tinggi daripada menu
             // =========================================================================
-            val isKeywordEnabled = prefs.getBoolean("flutter.is_keyword_reply_enabled", true)
+            val isKeywordEnabled = prefs.getBoolean("flutter.is_keyword_reply_enabled", false)
             var keywordJsonStr = prefs.getString("flutter.keyword_replies_cache", null)
             if (keywordJsonStr == null) {
                 keywordJsonStr = """[{"id":"default_hay","incomingKeywords":"hay","replyMessage":"hallo","isExactMatch":true,"isEnabled":true,"useMenuReply":false},{"id":"default_menu","incomingKeywords":"menu","replyMessage":"Silakan pilih menu layanan kami di bawah ini:","isExactMatch":true,"isEnabled":true,"useMenuReply":true}]"""
