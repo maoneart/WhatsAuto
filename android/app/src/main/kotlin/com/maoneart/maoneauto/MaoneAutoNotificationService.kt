@@ -1214,7 +1214,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 prefs.edit().putLong(defaultLastKey, nowMs).apply()
                 return formatTags(defaultReply, sender, cleanMsg)
             }
-            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$cleanSender' (sudah disapa dalam 7 hari terakhir)")
+            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (sudah disapa dalam 7 hari terakhir)")
             return null
         } catch (e: Exception) {
             Log.e(TAG, "Error in computeReply: ${e.message}")
