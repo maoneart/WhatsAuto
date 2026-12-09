@@ -119,7 +119,7 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
   // --- Operasi CRUD Node ---
   void _editPromptDialog(MenuNode? existingPrompt) {
     final controller = TextEditingController(
-      text: existingPrompt?.text ?? 'Silakan pilih satu *Nomor* atau opsi menu yang Anda inginkan:',
+      text: existingPrompt?.text ?? '',
     );
 
     showDialog(
@@ -870,11 +870,6 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.white),
           ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.folder_copy_outlined, color: Color(0xFF00A884)),
-              tooltip: 'Kelola Proyek Menu',
-              onPressed: _showProjectSelectorSheet,
-            ),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert, color: Colors.white70),
               color: const Color(0xFF1F2C34),
@@ -962,8 +957,8 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Switcher Proyek Menu Balas (Aktif di Root Level)
-              if (isRoot) ...[
+              // Switcher Proyek Menu Balas (Aktif di Root Level jika sudah ada proyek)
+              if (isRoot && _projects.isNotEmpty) ...[
                 InkWell(
                   onTap: _showProjectSelectorSheet,
                   borderRadius: BorderRadius.circular(12),
@@ -1064,100 +1059,147 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
                 const SizedBox(height: 12),
               ],
 
-              // Kartu Prompt Utama (Hijau Gelap Khas WhatsAuto)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF005D4B), // Warna hijau gelap WhatsAuto
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              if (isRoot && _allNodes.isEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 72, horizontal: 24),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: Text(
-                            promptNode?.text ??
-                                (isRoot
-                                    ? 'Ada yang *Kaido* dapat bantu untuk Anda hari ini?\n\nSilakan pilih satu *Nomor* atau opsi menu yang Anda inginkan:'
-                                    : 'Silakan pilih opsi yang tersedia:'),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              color: Colors.white,
-                              height: 1.4,
-                              fontWeight: FontWeight.w500,
-                            ),
+                        Icon(
+                          Icons.account_tree_outlined,
+                          size: 56,
+                          color: Colors.white.withOpacity(0.22),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Belum Ada Menu Balasan',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        PopupMenuButton<String>(
-                          icon: const Icon(Icons.more_vert, color: Colors.white),
-                          color: const Color(0xFF1F2C34),
-                          onSelected: (v) {
-                            if (v == 'edit') _editPromptDialog(promptNode);
-                          },
-                          itemBuilder: (ctx) => [
-                            const PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Edit Pesan Ini', style: TextStyle(color: Colors.white)),
-                            ),
-                          ],
+                        const SizedBox(height: 8),
+                        Text(
+                          _currentProject == null
+                              ? 'Tap tombol + di bawah untuk membuat proyek menu baru.'
+                              : 'Tap tombol + di bawah untuk menambah item menu.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.55),
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-
-              // Daftar Opsi Anak dengan Garis Pohon Hierarki
-              const SizedBox(height: 8),
-              for (int i = 0; i < options.length; i++) ...[
-                _buildOptionTreeItem(
-                  option: options[i],
-                  index: i,
-                  isLast: i == options.length - 1 && options.length > 0,
-                ),
-                const SizedBox(height: 8),
-              ],
-
-              // Tombol "TAMBAHKAN DAFTAR" di Bawah Garis Pohon
-              TreeBranchDecoration(
-                isLast: true,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 20),
-                  child: OutlinedButton(
-                    onPressed: _addNewOptionDialog,
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: const Color(0xFF111B21),
-                      side: BorderSide(color: Colors.white.withOpacity(0.18)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+              ] else ...[
+                // Kartu Prompt Utama (Hijau Gelap Khas WhatsAuto)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF005D4B), // Warna hijau gelap WhatsAuto
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
                       ),
-                    ),
-                    child: const Text(
-                      'TAMBAHKAN DAFTAR',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        letterSpacing: 0.8,
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              promptNode?.text ??
+                                  (isRoot
+                                      ? 'Belum ada pesan sambutan menu. Tap ⋮ > Edit Pesan Ini atau impor CSV.'
+                                      : 'Belum ada pesan sub-menu. Tap ⋮ > Edit Pesan Ini untuk mengisi.'),
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: promptNode != null ? Colors.white : Colors.white.withOpacity(0.65),
+                                fontStyle: promptNode != null ? FontStyle.normal : FontStyle.italic,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            icon: const Icon(Icons.more_vert, color: Colors.white),
+                            color: const Color(0xFF1F2C34),
+                            onSelected: (v) {
+                              if (v == 'edit') _editPromptDialog(promptNode);
+                            },
+                            itemBuilder: (ctx) => [
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Edit Pesan Ini', style: TextStyle(color: Colors.white)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Daftar Opsi Anak dengan Garis Pohon Hierarki
+                const SizedBox(height: 8),
+                for (int i = 0; i < options.length; i++) ...[
+                  _buildOptionTreeItem(
+                    option: options[i],
+                    index: i,
+                    isLast: i == options.length - 1 && options.length > 0,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+
+                // Tombol "TAMBAHKAN DAFTAR" di Bawah Garis Pohon
+                TreeBranchDecoration(
+                  isLast: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 20),
+                    child: OutlinedButton(
+                      onPressed: _addNewOptionDialog,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: const Color(0xFF111B21),
+                        side: BorderSide(color: Colors.white.withOpacity(0.18)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: const Text(
+                        'TAMBAHKAN DAFTAR',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          letterSpacing: 0.8,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
+        ),
+        floatingActionButton: FloatingActionButton(
+          backgroundColor: const Color(0xFF00A884),
+          foregroundColor: Colors.white,
+          tooltip: _currentProject == null ? 'Buat Proyek Baru' : 'Tambah Opsi Menu',
+          onPressed: _currentProject == null ? _createNewProjectDialog : _addNewOptionDialog,
+          child: const Icon(Icons.add, size: 28),
         ),
       ),
     );
