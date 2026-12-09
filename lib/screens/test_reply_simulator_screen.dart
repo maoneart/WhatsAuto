@@ -36,7 +36,7 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
     final sheetConfig = await StorageService.loadSpreadsheetConfig();
 
     _engine = AutoReplyEngine(
-      nodes: activeProject.nodes,
+      nodes: activeProject?.nodes ?? [],
       keywordReplies: keywordReplies,
       sheetItems: sheetConfig.items,
       isSheetEnabled: sheetConfig.isEnabled,

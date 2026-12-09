@@ -156,8 +156,11 @@ class StorageService {
       } catch (_) {}
     }
 
-    // Migrasi otomatis atau inisialisasi dari menu_nodes yang sudah ada
+    // Migrasi otomatis hanya jika sudah ada menu_nodes lama; jika kosong, mulai dengan 0 proyek
     final existingNodes = await loadMenuNodes();
+    if (existingNodes.isEmpty) {
+      return [];
+    }
     final defaultProject = MenuProject(
       id: 'default_main',
       name: 'Proyek Utama',
@@ -177,6 +180,11 @@ class StorageService {
 
     await prefs.setString(_keyMenuProjects, jsonStr);
     await prefs.setString(_keyNativeProjectsCache, jsonStr);
+
+    if (projects.isEmpty) {
+      await saveMenuNodes([]);
+      return;
+    }
 
     // Sinkronkan active project nodes ke menu_nodes_cache untuk kompatibilitas
     final activeId = await getActiveProjectId();
@@ -202,6 +210,10 @@ class StorageService {
       try {
         final List<dynamic> list = json.decode(jsonStr);
         final projects = list.map((item) => MenuProject.fromJson(item as Map<String, dynamic>)).toList();
+        if (projects.isEmpty || projectId.isEmpty) {
+          await saveMenuNodes([]);
+          return;
+        }
         final activeProject = projects.firstWhere(
           (p) => p.id == projectId,
           orElse: () => projects.first,
@@ -211,8 +223,9 @@ class StorageService {
     }
   }
 
-  static Future<MenuProject> loadActiveProject() async {
+  static Future<MenuProject?> loadActiveProject() async {
     final projects = await loadMenuProjects();
+    if (projects.isEmpty) return null;
     final activeId = await getActiveProjectId();
     return projects.firstWhere(
       (p) => p.id == activeId,
@@ -250,11 +263,13 @@ class StorageService {
 
   static Future<bool> deleteProject(String projectId) async {
     final projects = await loadMenuProjects();
-    if (projects.length <= 1) {
-      return false; // Minimal harus ada 1 proyek tersisa
-    }
     projects.removeWhere((p) => p.id == projectId);
     final activeId = await getActiveProjectId();
+    if (projects.isEmpty) {
+      await setActiveProjectId('');
+      await saveMenuProjects([]);
+      return true;
+    }
     if (activeId == projectId) {
       await setActiveProjectId(projects.first.id);
     }

@@ -27,6 +27,12 @@
 ---
 
 ## 🚀 Recent Milestones
+### 🗂️ Menu Balas Dimulai dengan 0 Proyek (Kosong Total saat Awal Pasang) (v1.0.57+58 - 9 Desember 2026)
+- **Perubahan**:
+  1. **`storage_service.dart`**: `loadMenuProjects()` tidak lagi otomatis membuat `Proyek Utama` saat kosong (`[]`), dan `deleteProject()` mengizinkan penghapusan hingga 0 proyek.
+  2. **`menu_reply_screen.dart` & `test_reply_simulator_screen.dart`**: Mendukung state 0 proyek (`_currentProject == null`) dengan aman tanpa crash, serta otomatis membuat proyek jika user mengimpor CSV atau menambah menu.
+  3. **`pubspec.yaml`**: Bump versi ke `1.0.57+58`.
+
 ### 🔇 Semua Sakelar Utama OFF saat Pertama Kali Install (v1.0.56+57 - 9 Desember 2026)
 - **Perubahan**:
   1. **`app_settings.dart`**: Mengubah default `onlyReplyKeywords = true` (sehingga sakelar **"Balas Pesan Default"** = **OFF**) dan `isKeywordReplyEnabled = false` (sakelar **Balasan Kata Kunci** = **OFF**) agar seluruh sakelar fitur balasan berada dalam kondisi **OFF** saat pertama kali pasang.

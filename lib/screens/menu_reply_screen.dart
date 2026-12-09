@@ -36,14 +36,16 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
     setState(() => _isLoading = true);
     final projects = await StorageService.loadMenuProjects();
     final activeId = await StorageService.getActiveProjectId();
-    final activeProject = projects.firstWhere(
-      (p) => p.id == activeId,
-      orElse: () => projects.first,
-    );
+    final activeProject = projects.isEmpty
+        ? null
+        : projects.firstWhere(
+            (p) => p.id == activeId,
+            orElse: () => projects.first,
+          );
     setState(() {
       _projects = projects;
       _currentProject = activeProject;
-      _allNodes = List<MenuNode>.from(activeProject.nodes);
+      _allNodes = activeProject != null ? List<MenuNode>.from(activeProject.nodes) : [];
       _navigationStack.clear();
       _navigationStack.add('parent');
       _isLoading = false;
@@ -55,6 +57,22 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
       _currentProject!.nodes = List<MenuNode>.from(_allNodes);
       _currentProject!.updatedAt = DateTime.now();
       await StorageService.saveProject(_currentProject!);
+    } else if (_allNodes.isNotEmpty) {
+      final newProj = MenuProject(
+        id: 'default_main',
+        name: 'Proyek Utama',
+        description: 'Katalog Menu Balas Utama',
+        nodes: List<MenuNode>.from(_allNodes),
+      );
+      await StorageService.saveProject(newProj);
+      await StorageService.setActiveProjectId(newProj.id);
+      final projs = await StorageService.loadMenuProjects();
+      if (mounted) {
+        setState(() {
+          _projects = projs;
+          _currentProject = newProj;
+        });
+      }
     } else {
       await StorageService.saveMenuNodes(_allNodes);
     }
@@ -511,7 +529,6 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
                                     },
                                     tooltip: 'Edit Nama Proyek',
                                   ),
-                                  if (_projects.length > 1)
                                     IconButton(
                                       icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
                                       onPressed: () {
@@ -999,7 +1016,7 @@ class _MenuReplyScreenState extends State<MenuReplyScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                _currentProject?.name ?? 'Proyek Menu Utama',
+                                _currentProject?.name ?? 'Belum Ada Proyek (Ketuk untuk Buat)',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
