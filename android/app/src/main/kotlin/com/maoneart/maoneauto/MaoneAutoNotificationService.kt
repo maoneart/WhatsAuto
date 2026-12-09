@@ -749,6 +749,13 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val currentParent = prefs.getString(sessionPrefKey, "idle") ?: "idle"
         val currentSessionProject = prefs.getString(sessionProjectPrefKey, "default_main") ?: "default_main"
 
+        val nowMs = System.currentTimeMillis()
+        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+        val lastChatKey = "flutter.last_chat_ms_$sender"
+        val prevChatMs = prefs.getLong(lastChatKey, 0L)
+        val wasWelcomed = prefs.getBoolean("flutter.welcomed_$sender", false)
+        prefs.edit().putLong(lastChatKey, nowMs).apply()
+
         // Baca cache legacy tree nodes jika ada (opsional)
         val treeJsonStr = prefs.getString("flutter.menu_nodes_cache", null)
         val defaultNodes = mutableListOf<JSONObject>()
@@ -1175,13 +1182,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return renderMenu(defaultMainNodes, "parent")
             }
 
-            // D. Pesan Sambutan untuk kontak baru pertama kali (Welcome Message)
+            // D. Pesan Sambutan untuk kontak baru pertama kali atau setelah 7 hari tidak ada pesan (Welcome Message)
             val isWelcomeEnabled = prefs.getBoolean("flutter.welcome_message_enabled", false)
             val welcomeText = prefs.getString("flutter.welcome_message", "") ?: ""
             if (isWelcomeEnabled && welcomeText.isNotBlank()) {
-                val welcomeKey = "flutter.welcomed_$sender"
-                if (!prefs.getBoolean(welcomeKey, false)) {
-                    prefs.edit().putBoolean(welcomeKey, true).apply()
+                val isFirstTime = prevChatMs == 0L && !wasWelcomed
+                val isInactiveSevenDays = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
+                if (isFirstTime || isInactiveSevenDays) {
+                    prefs.edit().putBoolean("flutter.welcomed_$sender", true).apply()
                     return formatTags(welcomeText, sender, cleanMsg)
                 }
             }

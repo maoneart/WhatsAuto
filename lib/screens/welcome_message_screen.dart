@@ -204,7 +204,7 @@ class _WelcomeMessageScreenState extends State<WelcomeMessageScreen> {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Pesan sambutan dikirim secara otomatis saat kontak atau nomor baru mengirim pesan ke WhatsApp Anda untuk pertama kalinya.',
+              'Pesan sambutan dikirim secara otomatis saat kontak atau nomor baru mengirim pesan ke WhatsApp Anda untuk pertama kalinya, atau setelah 7 hari tidak ada pesan dari kontak tersebut.',
               style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
             ),
           ),

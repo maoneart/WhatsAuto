@@ -27,6 +27,12 @@
 ---
 
 ## 🚀 Recent Milestones
+### 👋 Logika Welcome Message 7 Hari Tidak Aktif (v1.0.54+55 - 9 Desember 2026)
+- **Perubahan**:
+  1. **`MaoneAutoNotificationService.kt`**: Menyimpan timestamp chat masuk terakhir per pengirim (`flutter.last_chat_ms_$sender`) di setiap pemanggilan `computeReply`. Pesan sambutan (*Welcome Message*) kini dikirim otomatis jika pengirim baru pertama kali chat (`prevChatMs == 0L && !wasWelcomed`) **atau** sudah tidak mengirim pesan selama ≥ 7 hari (`nowMs - prevChatMs >= 7 hari`).
+  2. **`welcome_message_screen.dart`**: Memperbarui teks informasi aturan *Welcome Message* agar mencantumkan kondisi pertama kali maupun jeda 7 hari tidak ada pesan.
+  3. **`pubspec.yaml`**: Bump versi ke `1.0.54+55`.
+
 ### 🤖 Integrasi Balasan AI Penuh Tanpa Terblokir Sakelar Kata Kunci (v1.0.45+46 - 16 Oktober 2026)
 - **Problem**:
   - Di WhatsApp nyata, AI tidak merespons pesan masuk saat pengguna mengaktifkan toggle "Hanya balas kata kunci", karena guard di Android Notification Service (`canAiReply && !onlyKeywords`) memblokir AI.
