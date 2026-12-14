@@ -211,13 +211,15 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             if (rawTitle.isEmpty() || rawText.isEmpty()) return
             if (rawTitle.contains("WhatsApp", ignoreCase = true) && rawText.contains("checking for new messages", ignoreCase = true)) return
 
-            // Bersihkan prefix WA Business / WhatsApp dan format "(1 pesan)" persis WhatsAuto asli
-            var cleanSender = rawTitle.replace("WA Business:", "").replace("WhatsApp:", "").trim()
-            if (cleanSender.matches(Regex("^.+ \\(\\d+ \\S+\\)$")) && cleanSender.lastIndexOf('(') != -1) {
-                cleanSender = cleanSender.substring(0, cleanSender.lastIndexOf('('))
-            }
-            cleanSender = cleanSender.replace(Regex("[\u200e\u2068\u2069]"), "").trim()
-            val cleanMsg = rawText.replace(Regex("[\u200e\u2068\u2069]"), "").trim()
+            // Bersihkan invisible unicode chars, prefix WA Business / WhatsApp, dan format "(N pesan)"
+            var cleanSender = rawTitle
+                .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]"), " ")
+                .replace("WA Business:", "")
+                .replace("WhatsApp:", "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            cleanSender = cleanSender.replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "").trim()
+            val cleanMsg = rawText.replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069]"), "").trim()
 
             ServiceLogManager.log("📩 Notif masuk dari $packageName: '$cleanSender' -> '$cleanMsg'")
 
@@ -744,16 +746,21 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val aiReplyGroup = prefs.getBoolean("flutter.ai_reply_group", false)
         val canAiReply = isAiReplyEnabled && (if (isGroup) aiReplyGroup else aiReplyPersonal)
 
-        val sessionPrefKey = "flutter.session_$sender"
-        val sessionProjectPrefKey = "flutter.session_project_$sender"
-        val currentParent = prefs.getString(sessionPrefKey, "idle") ?: "idle"
-        val currentSessionProject = prefs.getString(sessionProjectPrefKey, "default_main") ?: "default_main"
+        val senderKey = canonicalSenderKey(sender)
+        val sessionPrefKey = "flutter.session_$senderKey"
+        val sessionProjectPrefKey = "flutter.session_project_$senderKey"
+        val currentParent = prefs.getString(sessionPrefKey, null)
+            ?: prefs.getString("flutter.session_$sender", "idle") ?: "idle"
+        val currentSessionProject = prefs.getString(sessionProjectPrefKey, null)
+            ?: prefs.getString("flutter.session_project_$sender", "default_main") ?: "default_main"
 
         val nowMs = System.currentTimeMillis()
         val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
-        val lastChatKey = "flutter.last_chat_ms_$sender"
-        val prevChatMs = prefs.getLong(lastChatKey, 0L)
-        val wasWelcomed = prefs.getBoolean("flutter.welcomed_$sender", false)
+        val lastChatKey = "flutter.last_chat_ms_$senderKey"
+        val legacyLastChatMs = if (senderKey != sender) prefs.getLong("flutter.last_chat_ms_$sender", 0L) else 0L
+        val prevChatMs = maxOf(prefs.getLong(lastChatKey, 0L), legacyLastChatMs)
+        val wasWelcomed = prefs.getBoolean("flutter.welcomed_$senderKey", false) ||
+            (senderKey != sender && prefs.getBoolean("flutter.welcomed_$sender", false))
         prefs.edit().putLong(lastChatKey, nowMs).apply()
 
         // Baca cache legacy tree nodes jika ada (opsional)
@@ -1189,7 +1196,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 val isFirstTime = prevChatMs == 0L && !wasWelcomed
                 val isInactiveSevenDays = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
                 if (isFirstTime || isInactiveSevenDays) {
-                    prefs.edit().putBoolean("flutter.welcomed_$sender", true).apply()
+                    prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
                     return formatTags(welcomeText, sender, cleanMsg)
                 }
             }
@@ -1206,22 +1213,21 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             if (onlyKeywords) {
                 return null
             }
-            val defaultLastKey = "flutter.default_replied_ms_$sender"
-            val prevDefaultMs = prefs.getLong(defaultLastKey, 0L)
+            val defaultLastKey = "flutter.default_replied_ms_$senderKey"
+            val legacyDefaultMs = if (senderKey != sender) prefs.getLong("flutter.default_replied_ms_$sender", 0L) else 0L
+            val prevDefaultMs = maxOf(prefs.getLong(defaultLastKey, 0L), legacyDefaultMs)
             val isFirstDefault = prevChatMs == 0L && prevDefaultMs == 0L
             val isInactiveSevenDaysDefault = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
             if (isFirstDefault || isInactiveSevenDaysDefault) {
                 prefs.edit().putLong(defaultLastKey, nowMs).apply()
                 return formatTags(defaultReply, sender, cleanMsg)
             }
-            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (sudah disapa dalam 7 hari terakhir)")
+            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (key='$senderKey', sudah disapa dalam 7 hari terakhir)")
             return null
         } catch (e: Exception) {
             Log.e(TAG, "Error in computeReply: ${e.message}")
-            if (onlyKeywords) {
-                return null
-            }
-            return formatTags(defaultReply, sender, cleanMsg)
+            ServiceLogManager.log("⚠️ Error computeReply untuk '$sender': ${e.message}")
+            return null
         }
     }
 
@@ -1250,6 +1256,20 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         }
 
         return sb.toString().trim()
+    }
+
+    private fun canonicalSenderKey(raw: String): String {
+        val cleaned = raw
+            .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "")
+            .trim()
+        if (cleaned.matches(Regex("^[+0-9\\s\\-()]+$"))) {
+            val digits = normalizePhoneDigits(cleaned)
+            if (digits.length >= 7) return "phone_$digits"
+        }
+        return cleaned.lowercase()
     }
 
     private fun normalizePhoneDigits(raw: String): String {

@@ -27,6 +27,12 @@
 ---
 
 ## 🚀 Recent Milestones
+### 🛡️ Perbaikan Konsistensi Key Pengirim & Aturan 7 Hari Balasan Default (v1.0.59+60 - 14 Desember 2026)
+- **Problem**: Kontak yang sudah sering WA (< 7 hari) masih menerima balasan default karena judul notifikasi WhatsApp yang berubah-ubah (mis. karakter tak terlihat `\u200e`/`\u200f`/`\u2068`/`\u2069` atau suffix `(2 pesan)` / `(2 pesan baru)`) menghasilkan `sender` key yang berbeda-beda, serta blok `catch` di `computeReply` ikut mengirim `defaultReply` saat terjadi error.
+- **Perubahan**:
+  1. **`MaoneAutoNotificationService.kt`**: Membersihkan karakter Unicode tak terlihat terlebih dahulu sebelum menghapus suffix jumlah pesan `(\d+ ...)`, menambahkan `canonicalSenderKey()` (normalisasi spasi/huruf kecil + normalisasi nomor telepon `62...`) untuk kunci `last_chat_ms_`, `default_replied_ms_`, `welcomed_`, dan `session_` dengan fallback ke kunci lama agar riwayat chat tetap terbaca, serta mencegah blok `catch` mengirim balasan default tanpa cek 7 hari.
+  2. **`pubspec.yaml`**: Bump versi ke `1.0.59+60`.
+
 ### 🗂️ Menu Balas Dimulai dengan 0 Proyek (Kosong Total saat Awal Pasang) (v1.0.57+58 - 9 Desember 2026)
 - **Perubahan**:
   1. **`storage_service.dart`**: `loadMenuProjects()` tidak lagi otomatis membuat `Proyek Utama` saat kosong (`[]`), dan `deleteProject()` mengizinkan penghapusan hingga 0 proyek.
