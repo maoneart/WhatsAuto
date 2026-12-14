@@ -145,7 +145,7 @@ class _ContactsTabState extends State<ContactsTab> {
             return Container(
               height: MediaQuery.of(ctx).size.height * 0.78,
               decoration: BoxDecoration(
-                color: p.card,
+                color: p.surface,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
