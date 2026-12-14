@@ -27,6 +27,11 @@
 ---
 
 ## 🚀 Recent Milestones
+### 🧹 Perbaikan Mode Pause, Once Canonical Key, Grup Suffix & Isolasi Simulasi (v1.0.60+61 - 14 Desember 2026)
+- **Perubahan**:
+  1. **`MaoneAutoNotificationService.kt`**: Menambahkan guard mode `pause` (`reply_time_mode == "pause"`), menyamakan mode `once` (`has_replied_`) dengan `canonicalSenderKey()` + fallback kunci lama, membersihkan suffix `(N pesan)` sebelum `:` pada judul grup (`"Nama Grup (2 pesan): Budi"`), serta mengisolasi `simulateTestReply` (`isTestSimulation = true`) agar tidak menulis riwayat chat asli (`last_chat_ms_`, `welcomed_`, `default_replied_ms_`).
+  2. **`pubspec.yaml`**: Bump versi ke `1.0.60+61`.
+
 ### 🛡️ Perbaikan Konsistensi Key Pengirim & Aturan 7 Hari Balasan Default (v1.0.59+60 - 14 Desember 2026)
 - **Problem**: Kontak yang sudah sering WA (< 7 hari) masih menerima balasan default karena judul notifikasi WhatsApp yang berubah-ubah (mis. karakter tak terlihat `\u200e`/`\u200f`/`\u2068`/`\u2069` atau suffix `(2 pesan)` / `(2 pesan baru)`) menghasilkan `sender` key yang berbeda-beda, serta blok `catch` di `computeReply` ikut mengirim `defaultReply` saat terjadi error.
 - **Perubahan**:

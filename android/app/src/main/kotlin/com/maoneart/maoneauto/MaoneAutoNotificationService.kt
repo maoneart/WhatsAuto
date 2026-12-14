@@ -42,7 +42,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             try {
                 val service = instance ?: MaoneAutoNotificationService()
                 ServiceLogManager.log("🧪 [TEST SIMULASI] Pesan masuk dari '$sender': '$messageText'")
-                val reply = service.computeReply(sender, messageText, prefs)
+                val reply = service.computeReply(sender, messageText, prefs, isTestSimulation = true)
                 if (reply.isNullOrBlank()) {
                     ServiceLogManager.log("⚠️ [TEST SIMULASI] Tidak ada balasan yang cocok untuk '$messageText'")
                     return "⚠️ Tidak ada balasan yang cocok."
@@ -122,6 +122,10 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             val isEnabled = prefs.getBoolean("flutter.is_auto_reply_enabled", false)
             if (!isEnabled) {
                 ServiceLogManager.log("⏸️ Abaikan: Balasan Otomatis sedang MATI di sakelar aplikasi")
+                return
+            }
+            if ((prefs.getString("flutter.reply_time_mode", "instantly") ?: "instantly") == "pause") {
+                ServiceLogManager.log("⏸️ Abaikan: Mode Jeda (Pause) sedang aktif")
                 return
             }
 
@@ -218,7 +222,10 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 .replace("WhatsApp:", "")
                 .replace(Regex("\\s+"), " ")
                 .trim()
-            cleanSender = cleanSender.replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "").trim()
+            cleanSender = cleanSender
+                .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)(?=\\s*:)"), "")
+                .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "")
+                .trim()
             val cleanMsg = rawText.replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069]"), "").trim()
 
             ServiceLogManager.log("📩 Notif masuk dari $packageName: '$cleanSender' -> '$cleanMsg'")
@@ -344,12 +351,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
 
             if (replyTimeMode == "once") {
-                val hasRepliedKey = "flutter.has_replied_$cleanSender"
-                if (prefs.getBoolean(hasRepliedKey, false)) {
+                val onceKey = "flutter.has_replied_${canonicalSenderKey(cleanSender)}"
+                val alreadyReplied = prefs.getBoolean(onceKey, false) ||
+                    prefs.getBoolean("flutter.has_replied_$cleanSender", false)
+                if (alreadyReplied) {
                     ServiceLogManager.log("1️⃣ Abaikan '$cleanSender': mode Balas Sekali (sudah pernah dibalas)")
                     return
                 }
-                prefs.edit().putBoolean(hasRepliedKey, true).apply()
+                prefs.edit().putBoolean(onceKey, true).apply()
             }
 
             // 9. Catat waktu sebelum kirim agar event susulan langsung di-drop
@@ -731,7 +740,13 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         return false
     }
 
-    private fun computeReply(sender: String, messageText: String, prefs: android.content.SharedPreferences, isGroup: Boolean = false): String? {
+    private fun computeReply(
+        sender: String,
+        messageText: String,
+        prefs: android.content.SharedPreferences,
+        isGroup: Boolean = false,
+        isTestSimulation: Boolean = false
+    ): String? {
         val cleanMsg = messageText.trim()
         if (cleanMsg.isEmpty()) return null
 
@@ -761,7 +776,9 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val prevChatMs = maxOf(prefs.getLong(lastChatKey, 0L), legacyLastChatMs)
         val wasWelcomed = prefs.getBoolean("flutter.welcomed_$senderKey", false) ||
             (senderKey != sender && prefs.getBoolean("flutter.welcomed_$sender", false))
-        prefs.edit().putLong(lastChatKey, nowMs).apply()
+        if (!isTestSimulation) {
+            prefs.edit().putLong(lastChatKey, nowMs).apply()
+        }
 
         // Baca cache legacy tree nodes jika ada (opsional)
         val treeJsonStr = prefs.getString("flutter.menu_nodes_cache", null)
@@ -1196,7 +1213,9 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 val isFirstTime = prevChatMs == 0L && !wasWelcomed
                 val isInactiveSevenDays = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
                 if (isFirstTime || isInactiveSevenDays) {
-                    prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
+                    if (!isTestSimulation) {
+                        prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
+                    }
                     return formatTags(welcomeText, sender, cleanMsg)
                 }
             }
@@ -1219,7 +1238,9 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             val isFirstDefault = prevChatMs == 0L && prevDefaultMs == 0L
             val isInactiveSevenDaysDefault = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
             if (isFirstDefault || isInactiveSevenDaysDefault) {
-                prefs.edit().putLong(defaultLastKey, nowMs).apply()
+                if (!isTestSimulation) {
+                    prefs.edit().putLong(defaultLastKey, nowMs).apply()
+                }
                 return formatTags(defaultReply, sender, cleanMsg)
             }
             ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (key='$senderKey', sudah disapa dalam 7 hari terakhir)")
