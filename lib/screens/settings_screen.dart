@@ -154,9 +154,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 title: 'Reset Semua Cooldown?',
                                 message: 'Semua catatan 7 hari kontak akan dihapus sehingga balasan default dapat terkirim ulang.',
                                 confirmText: 'Reset Semua',
-                                isDestructive: true,
+                                confirmColor: IosPalette.iosRed,
+                                icon: Icons.delete_sweep_rounded,
                               );
-                              if (ok) {
+                              if (ok == true) {
                                 await _serviceChannel.invokeMethod('resetContactCooldown', {'key': ''});
                                 setModalState(() => items.clear());
                               }
