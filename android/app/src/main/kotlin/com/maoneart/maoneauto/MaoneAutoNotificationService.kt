@@ -128,6 +128,10 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 ServiceLogManager.log("⏸️ Abaikan: Mode Jeda (Pause) sedang aktif")
                 return
             }
+            if (!isWithinActiveSchedule(prefs)) {
+                ServiceLogManager.log("🕒 Abaikan: Di luar jadwal aktif bot")
+                return
+            }
 
             // 2a. Filter Aplikasi yang Didukung (Supported Apps)
             val supportedAppsJson = prefs.getString("flutter.supported_apps", null)
@@ -170,7 +174,22 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                         // Jika person == null atau sama dengan selfDisplayName, berarti pesan terakhir dikirim oleh diri sendiri/bot (echo)
                         val isSelf = person == null || (selfDisplayName != null && personName.equals(selfDisplayName, ignoreCase = true))
                         if (isSelf) {
-                            ServiceLogManager.log("⏸️ Abaikan: Pesan terakhir di chat dikirim oleh diri sendiri/bot (echo)")
+                            val selfTextNorm = (lastMsg.text?.toString() ?: "")
+                                .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069]"), "")
+                                .trim()
+                                .lowercase()
+                            val botSentTime = recentSentReplies[selfTextNorm]
+                            val isBotEcho = botSentTime != null && (System.currentTimeMillis() - botSentTime) < 15000L
+                            if (!isBotEcho && rawTitle.isNotBlank() && prefs.getBoolean("flutter.auto_pause_on_manual", false)) {
+                                val targetSender = cleanNotificationSender(rawTitle)
+                                if (targetSender.isNotBlank()) {
+                                    val key = canonicalSenderKey(targetSender)
+                                    prefs.edit().putLong("flutter.manual_pause_ms_$key", System.currentTimeMillis()).apply()
+                                    ServiceLogManager.log("✋ Deteksi balas manual ke '$targetSender' -> Auto-Pause aktif")
+                                }
+                            } else {
+                                ServiceLogManager.log("⏸️ Abaikan: Pesan terakhir di chat dikirim oleh diri sendiri/bot (echo)")
+                            }
                             return
                         }
 
@@ -281,6 +300,21 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
 
             val now = System.currentTimeMillis()
+
+            // 2e. Auto-Pause jika pemilik baru saja membalas manual ke kontak ini
+            if (prefs.getBoolean("flutter.auto_pause_on_manual", false)) {
+                val pauseMins = try {
+                    prefs.getInt("flutter.auto_pause_minutes", 15)
+                } catch (_: Exception) {
+                    try { prefs.getLong("flutter.auto_pause_minutes", 15L).toInt() } catch (_: Exception) { 15 }
+                }.coerceAtLeast(1)
+                val senderKey = canonicalSenderKey(cleanSender)
+                val manualPauseMs = prefs.getLong("flutter.manual_pause_ms_$senderKey", 0L)
+                if (manualPauseMs > 0L && (now - manualPauseMs) < pauseMins * 60_000L) {
+                    ServiceLogManager.log("✋ Auto-Pause aktif untuk '$cleanSender' (dibalas manual < $pauseMins menit lalu)")
+                    return
+                }
+            }
 
             // 2b. Abaikan jika pesan ini adalah balasan yang baru saja dikirim oleh bot (echo)
             val cleanMsgNorm = cleanMsg.lowercase()
@@ -1286,6 +1320,56 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         }
 
         return sb.toString().trim()
+    }
+
+    private fun cleanNotificationSender(rawTitle: String): String {
+        return rawTitle
+            .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]"), " ")
+            .replace("WA Business:", "")
+            .replace("WhatsApp:", "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)(?=\\s*:)"), "")
+            .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "")
+            .trim()
+    }
+
+    private fun isWithinActiveSchedule(prefs: android.content.SharedPreferences): Boolean {
+        if (!prefs.getBoolean("flutter.active_hours_enabled", false)) return true
+        return try {
+            val cal = Calendar.getInstance()
+            val dow = cal.get(Calendar.DAY_OF_WEEK)
+            val isoDay = if (dow == Calendar.SUNDAY) 7 else dow - 1
+            val daysJson = prefs.getString("flutter.active_days", "[1,2,3,4,5,6,7]") ?: "[1,2,3,4,5,6,7]"
+            val arr = JSONArray(daysJson)
+            var dayAllowed = arr.length() == 0
+            for (i in 0 until arr.length()) {
+                if (arr.optInt(i) == isoDay) {
+                    dayAllowed = true
+                    break
+                }
+            }
+            if (!dayAllowed) return false
+
+            val startStr = prefs.getString("flutter.active_start_time", "17:00") ?: "17:00"
+            val endStr = prefs.getString("flutter.active_end_time", "08:00") ?: "08:00"
+            val startParts = startStr.split(":")
+            val endParts = endStr.split(":")
+            if (startParts.size != 2 || endParts.size != 2) return true
+
+            val startMin = startParts[0].toInt() * 60 + startParts[1].toInt()
+            val endMin = endParts[0].toInt() * 60 + endParts[1].toInt()
+            val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+
+            if (startMin <= endMin) {
+                nowMin in startMin..endMin
+            } else {
+                // Jadwal lintas tengah malam (misal 17:00 - 08:00)
+                nowMin >= startMin || nowMin <= endMin
+            }
+        } catch (_: Exception) {
+            true
+        }
     }
 
     private fun canonicalSenderKey(raw: String): String {

@@ -25,6 +25,12 @@ class AppSettings {
   List<String> excludedContacts;
   List<String> selectedContacts;
   List<String> excludedGroups;
+  bool activeHoursEnabled;
+  String activeStartTime; // 'HH:mm'
+  String activeEndTime;   // 'HH:mm'
+  List<int> activeDays;   // 1=Sen .. 7=Min
+  bool autoPauseOnManualReply;
+  int autoPauseMinutes;
 
   AppSettings({
     this.isAutoReplyEnabled = false,
@@ -53,9 +59,16 @@ class AppSettings {
     List<String>? selectedContacts,
     List<String>? excludedGroups,
     Map<String, bool>? supportedApps,
+    this.activeHoursEnabled = false,
+    this.activeStartTime = '17:00',
+    this.activeEndTime = '08:00',
+    List<int>? activeDays,
+    this.autoPauseOnManualReply = false,
+    this.autoPauseMinutes = 15,
   })  : excludedContacts = excludedContacts ?? [],
         selectedContacts = selectedContacts ?? [],
         excludedGroups = excludedGroups ?? [],
+        activeDays = activeDays ?? [1, 2, 3, 4, 5, 6, 7],
         supportedApps = supportedApps ?? {
           'WhatsApp': true,
           'WhatsApp Business': true,
@@ -90,6 +103,12 @@ class AppSettings {
     'selectedContacts': selectedContacts,
     'excludedGroups': excludedGroups,
     'supportedApps': supportedApps,
+    'activeHoursEnabled': activeHoursEnabled,
+    'activeStartTime': activeStartTime,
+    'activeEndTime': activeEndTime,
+    'activeDays': activeDays,
+    'autoPauseOnManualReply': autoPauseOnManualReply,
+    'autoPauseMinutes': autoPauseMinutes,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -136,5 +155,15 @@ class AppSettings {
       'Telegram': false,
       'Messenger': false,
     },
+    activeHoursEnabled: json['activeHoursEnabled'] ?? false,
+    activeStartTime: json['activeStartTime'] ?? '17:00',
+    activeEndTime: json['activeEndTime'] ?? '08:00',
+    activeDays: (json['activeDays'] as List<dynamic>?)
+            ?.map((e) => int.tryParse(e.toString()) ?? 0)
+            .where((d) => d >= 1 && d <= 7)
+            .toList() ??
+        [1, 2, 3, 4, 5, 6, 7],
+    autoPauseOnManualReply: json['autoPauseOnManualReply'] ?? false,
+    autoPauseMinutes: json['autoPauseMinutes'] ?? 15,
   );
 }

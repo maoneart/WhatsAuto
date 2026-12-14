@@ -14,6 +14,8 @@ class AutoReplyEngine {
   final Map<String, List<MenuNode>> projectNodes; // projectId -> nodes
   final Map<String, String> _sessions = {}; // senderId -> 'idle', 'parent', or '<node_id>'
   final Map<String, String> _sessionProjects = {}; // senderId -> '<project_id>'
+  final Map<String, DateTime> _lastChatTime = {};
+  final Map<String, DateTime> _defaultRepliedTime = {};
 
   AutoReplyEngine({
     required this.nodes,
@@ -119,6 +121,53 @@ class AutoReplyEngine {
   void resetSession(String senderId) {
     _sessions[senderId] = 'idle';
     _sessionProjects.remove(senderId);
+    final key = _canonicalSenderKey(senderId);
+    _lastChatTime.remove(key);
+    _defaultRepliedTime.remove(key);
+  }
+
+  static String _normalizePhoneDigits(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('0') && digits.length >= 9) {
+      return '62${digits.substring(1)}';
+    }
+    return digits;
+  }
+
+  static String _canonicalSenderKey(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'\s*\(\d+(?:\s+[^)]+)?\)$'), '')
+        .trim();
+    if (RegExp(r'^[+0-9\s\-()]+$').hasMatch(cleaned)) {
+      final digits = _normalizePhoneDigits(cleaned);
+      if (digits.length >= 7) return 'phone_$digits';
+    }
+    return cleaned.toLowerCase();
+  }
+
+  static bool _isSenderInList(String sender, List<String> entries) {
+    if (entries.isEmpty) return false;
+    final senderLower = sender.trim().toLowerCase();
+    final senderDigits = _normalizePhoneDigits(sender);
+    for (final rawEntry in entries) {
+      final entry = rawEntry.trim();
+      if (entry.isEmpty) continue;
+      final namePart = entry.replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '').trim().toLowerCase();
+      final phoneMatch = RegExp(r'\(([^)]+)\)').firstMatch(entry);
+      final phonePart = phoneMatch?.group(1) ?? entry;
+
+      if (namePart.isNotEmpty && (senderLower == namePart || (namePart.length >= 3 && senderLower.contains(namePart)))) {
+        return true;
+      }
+      final entryDigits = _normalizePhoneDigits(phonePart);
+      if (entryDigits.length >= 6 && senderDigits.isNotEmpty && senderDigits == entryDigits) {
+        return true;
+      }
+    }
+    return false;
   }
 
   String wrapHeaderFooter(String reply) {
@@ -244,6 +293,31 @@ class AutoReplyEngine {
     required String incomingMessage,
     bool isGroup = false,
   }) {
+    if (settings.replyTimeMode == 'pause') {
+      return '';
+    }
+
+    // Filter Target & Pengecualian Kontak (konsisten dengan service Android)
+    final isPhoneNumber = senderId.replaceAll(RegExp(r'[+0-9\s\-()]'), '').isEmpty;
+    if (settings.replyTo == 'except_phone' && !isPhoneNumber) {
+      return '';
+    }
+    if (settings.replyTo == 'contacts') {
+      if (settings.selectedContacts.isNotEmpty) {
+        if (!_isSenderInList(senderId, settings.selectedContacts)) return '';
+      } else if (isPhoneNumber) {
+        return '';
+      }
+    }
+    if (settings.replyTo == 'except_contacts' && _isSenderInList(senderId, settings.excludedContacts)) {
+      return '';
+    }
+
+    final now = DateTime.now();
+    final senderKey = _canonicalSenderKey(senderId);
+    final prevChat = _lastChatTime[senderKey];
+    _lastChatTime[senderKey] = now;
+
     // Bersihkan karakter Unicode tersembunyi WhatsApp (\u200e, \u2068, \u2069)
     final cleanMsg = incomingMessage.replaceAll(RegExp(r'[\u200e\u2068\u2069]'), '').trim();
     final lowerMsg = cleanMsg.toLowerCase();
@@ -522,12 +596,19 @@ class AutoReplyEngine {
       return '🤖 [Balasan otomatis oleh AI]';
     }
 
-    // F. Pesan santai / umum di luar menu (Non-AI)
+    // F. Pesan santai / umum di luar menu (Non-AI) — aturan 7 hari konsisten dengan service Android
     if (settings.onlyReplyKeywords) {
       // Diam / jangan balas apapun jika bukan kata kunci terdaftar!
       return '';
     }
-    return applyTags(settings.defaultReply, senderId: senderId, incomingMessage: cleanMsg);
+    final prevDefault = _defaultRepliedTime[senderKey];
+    final isFirstDefault = prevChat == null && prevDefault == null;
+    final isInactiveSevenDays = prevChat != null && now.difference(prevChat).inDays >= 7;
+    if (isFirstDefault || isInactiveSevenDays) {
+      _defaultRepliedTime[senderKey] = now;
+      return applyTags(settings.defaultReply, senderId: senderId, incomingMessage: cleanMsg);
+    }
+    return '';
   }
 
   String renderMenu(String parentId, {List<MenuNode>? customNodes}) {

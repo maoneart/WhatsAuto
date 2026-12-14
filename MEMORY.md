@@ -27,6 +27,15 @@
 ---
 
 ## 🚀 Recent Milestones
+### ⚡ 5 Fitur Konsistensi & Otomatisasi Cerdas (v1.0.62+63 - 14 Desember 2026)
+- **Perubahan**:
+  1. **Sinkronisasi Simulator (`auto_reply_engine.dart`)**: Menyamakan `Test Simulasi` dengan service Android untuk filter target kontak (`selectedContacts`, `excludedContacts`, `except_phone`), mode `pause`, serta aturan jeda 7 hari balasan default per `canonicalSenderKey`.
+  2. **Jadwal Aktif Bot (`app_settings.dart`, `MaoneAutoNotificationService.kt`, `settings_screen.dart`)**: Pengaturan jam mulai–selesai (termasuk jadwal lintas tengah malam seperti `17:00–08:00`) dan pilihan hari aktif (Sen–Min).
+  3. **Auto-Pause Balas Manual (`MaoneAutoNotificationService.kt`, `settings_screen.dart`)**: Mendeteksi balasan manual pemilik di WhatsApp (`isSelf` bukan echo bot) lalu menahan balasan otomatis ke kontak tersebut selama durasi menit yang ditentukan (default 15 menit).
+  4. **Riwayat Kontak & Reset 7 Hari (`MainActivity.kt`, `settings_screen.dart`)**: Method channel `getCooldownContacts` & `resetContactCooldown` plus sheet riwayat kontak tercatat untuk melihat sisa hari cooldown dan reset per kontak atau semua.
+  5. **Backup & Restore JSON (`storage_service.dart`, `settings_screen.dart`)**: Ekspor seluruh pengaturan, kontak, kata kunci, menu, spreadsheet, dan catatan cepat ke JSON di `/sdcard/Download` serta pulihkan lewat `FilePicker`.
+  6. **`pubspec.yaml`**: Bump versi ke `1.0.62+63`.
+
 ### 👥 Pemilih Kontak HP & Whitelist di "Daftar Kontak Saya" (v1.0.61+62 - 14 Desember 2026)
 - **Perubahan**:
   1. **`AndroidManifest.xml` & `MainActivity.kt`**: Menambahkan izin `READ_CONTACTS` serta method channel `getDeviceContacts` untuk mengambil daftar nama & nomor dari buku kontak HP secara asinkron.

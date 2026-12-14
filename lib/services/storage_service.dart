@@ -61,6 +61,12 @@ class StorageService {
     await prefs.setString('selected_contacts', json.encode(settings.selectedContacts));
     await prefs.setString('excluded_groups', json.encode(settings.excludedGroups));
     await prefs.setString('supported_apps', json.encode(settings.supportedApps));
+    await prefs.setBool('active_hours_enabled', settings.activeHoursEnabled);
+    await prefs.setString('active_start_time', settings.activeStartTime);
+    await prefs.setString('active_end_time', settings.activeEndTime);
+    await prefs.setString('active_days', json.encode(settings.activeDays));
+    await prefs.setBool('auto_pause_on_manual', settings.autoPauseOnManualReply);
+    await prefs.setInt('auto_pause_minutes', settings.autoPauseMinutes);
 
     // Sync AI, Welcome & Webhook settings to native SharedPreferences
     await prefs.setBool('welcome_message_enabled', settings.welcomeMessageEnabled);
@@ -343,5 +349,70 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final jsonList = notes.map((n) => n.toJson()).toList();
     await prefs.setString(_keyQuickNotes, json.encode(jsonList));
+  }
+
+  // =========================================================================
+  // Backup & Restore Full JSON
+  // =========================================================================
+  static Future<String> exportFullBackupJson() async {
+    final settings = await loadSettings();
+    final keywords = await loadKeywordReplies();
+    final projects = await loadMenuProjects();
+    final activeProjectId = await getActiveProjectId();
+    final spreadsheet = await loadSpreadsheetConfig();
+    final quickNotes = await loadQuickNotes();
+
+    final payload = {
+      'app': 'MaoneAuto',
+      'backupVersion': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'settings': settings.toJson(),
+      'keywordReplies': keywords.map((k) => k.toJson()).toList(),
+      'menuProjects': projects.map((p) => p.toJson()).toList(),
+      'activeMenuProjectId': activeProjectId,
+      'spreadsheetConfig': spreadsheet.toJson(),
+      'quickNotes': quickNotes.map((n) => n.toJson()).toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  static Future<void> importFullBackupJson(String rawJson) async {
+    final decoded = json.decode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Format JSON backup tidak valid.');
+    }
+
+    if (decoded['settings'] is Map<String, dynamic>) {
+      await saveSettings(AppSettings.fromJson(decoded['settings'] as Map<String, dynamic>));
+    }
+    if (decoded['keywordReplies'] is List) {
+      final list = (decoded['keywordReplies'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(KeywordReply.fromJson)
+          .toList();
+      await saveKeywordReplies(list);
+    }
+    if (decoded['menuProjects'] is List) {
+      final projects = (decoded['menuProjects'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(MenuProject.fromJson)
+          .toList();
+      await saveMenuProjects(projects);
+    }
+    if (decoded['activeMenuProjectId'] is String) {
+      await setActiveProjectId(decoded['activeMenuProjectId'] as String);
+    }
+    if (decoded['spreadsheetConfig'] is Map<String, dynamic>) {
+      await saveSpreadsheetConfig(
+        SpreadsheetConfig.fromJson(decoded['spreadsheetConfig'] as Map<String, dynamic>),
+      );
+    }
+    if (decoded['quickNotes'] is List) {
+      final notes = (decoded['quickNotes'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(QuickNote.fromJson)
+          .toList();
+      await saveQuickNotes(notes);
+    }
   }
 }
