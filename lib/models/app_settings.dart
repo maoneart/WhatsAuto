@@ -23,6 +23,7 @@ class AppSettings {
   String replyTimeMode; // 'instantly', 'once', 'delay', 'pause'
   bool isDarkMode;
   List<String> excludedContacts;
+  List<String> selectedContacts;
   List<String> excludedGroups;
 
   AppSettings({
@@ -49,9 +50,11 @@ class AppSettings {
     this.replyTimeMode = 'instantly',
     this.isDarkMode = true,
     List<String>? excludedContacts,
+    List<String>? selectedContacts,
     List<String>? excludedGroups,
     Map<String, bool>? supportedApps,
   })  : excludedContacts = excludedContacts ?? [],
+        selectedContacts = selectedContacts ?? [],
         excludedGroups = excludedGroups ?? [],
         supportedApps = supportedApps ?? {
           'WhatsApp': true,
@@ -84,6 +87,7 @@ class AppSettings {
     'replyTimeMode': replyTimeMode,
     'isDarkMode': isDarkMode,
     'excludedContacts': excludedContacts,
+    'selectedContacts': selectedContacts,
     'excludedGroups': excludedGroups,
     'supportedApps': supportedApps,
   };
@@ -112,6 +116,11 @@ class AppSettings {
     replyTimeMode: json['replyTimeMode'] ?? 'instantly',
     isDarkMode: json['isDarkMode'] ?? true,
     excludedContacts: (json['excludedContacts'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .where((e) => e.trim().isNotEmpty)
+            .toList() ??
+        [],
+    selectedContacts: (json['selectedContacts'] as List<dynamic>?)
             ?.map((e) => e.toString())
             .where((e) => e.trim().isNotEmpty)
             .toList() ??

@@ -1,5 +1,6 @@
 package com.maoneart.maoneauto
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,11 +9,14 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.text.TextUtils
 import android.util.Log
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -20,6 +24,8 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.maoneart.maoneauto/service"
+    private val REQ_READ_CONTACTS = 1001
+    private var pendingContactsResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,6 +131,15 @@ class MainActivity: FlutterActivity() {
                         result.success("Error: ${e.message}")
                     }
                 }
+                "getDeviceContacts" -> {
+                    val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        loadDeviceContactsAsync(result)
+                    } else {
+                        pendingContactsResult = result
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), REQ_READ_CONTACTS)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -207,5 +222,56 @@ class MainActivity: FlutterActivity() {
             }
         }
         return false
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_READ_CONTACTS) {
+            val res = pendingContactsResult
+            pendingContactsResult = null
+            if (res != null) {
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    loadDeviceContactsAsync(res)
+                } else {
+                    res.error("PERMISSION_DENIED", "Izin akses kontak ditolak.", null)
+                }
+            }
+        }
+    }
+
+    private fun loadDeviceContactsAsync(result: MethodChannel.Result) {
+        Thread {
+            try {
+                val contacts = mutableListOf<Map<String, String>>()
+                val seen = HashSet<String>()
+                val cursor = contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    ),
+                    null,
+                    null,
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+                )
+                cursor?.use { c ->
+                    val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    while (c.moveToNext()) {
+                        val name = if (nameIdx >= 0) c.getString(nameIdx)?.trim() ?: "" else ""
+                        val phone = if (numIdx >= 0) c.getString(numIdx)?.trim() ?: "" else ""
+                        if (name.isEmpty() && phone.isEmpty()) continue
+                        val digits = phone.replace(Regex("[^0-9]"), "")
+                        val dedupKey = "${name.lowercase()}_$digits"
+                        if (seen.add(dedupKey)) {
+                            contacts.add(mapOf("name" to name, "phone" to phone))
+                        }
+                    }
+                }
+                runOnUiThread { result.success(contacts) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("LOAD_FAILED", e.message ?: "Gagal membaca kontak", null) }
+            }
+        }.start()
     }
 }

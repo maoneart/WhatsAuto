@@ -259,13 +259,22 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas nomor baru (Tak Dikenal)")
                 return
             }
-            if (replyTo == "contacts" && isPhoneNumber) {
-                ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas kontak tersimpan")
-                return
+            if (replyTo == "contacts") {
+                val selectedJson = prefs.getString("flutter.selected_contacts", "[]") ?: "[]"
+                val hasSelectedList = selectedJson.isNotBlank() && selectedJson != "[]"
+                if (hasSelectedList) {
+                    if (!isSenderInList(cleanSender, selectedJson)) {
+                        ServiceLogManager.log("👤 Abaikan '$cleanSender': tidak ada di Daftar Kontak Saya yang dipilih")
+                        return
+                    }
+                } else if (isPhoneNumber) {
+                    ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas kontak tersimpan")
+                    return
+                }
             }
             if (replyTo == "except_contacts") {
                 val excludedJson = prefs.getString("flutter.excluded_contacts", "[]") ?: "[]"
-                if (isSenderExcluded(cleanSender, excludedJson)) {
+                if (isSenderInList(cleanSender, excludedJson)) {
                     ServiceLogManager.log("🚫 Abaikan '$cleanSender': ada di daftar pengecualian kontak")
                     return
                 }
@@ -1301,20 +1310,24 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         return digits
     }
 
-    private fun isSenderExcluded(sender: String, excludedJson: String): Boolean {
-        if (excludedJson.isBlank() || excludedJson == "[]") return false
+    private fun isSenderInList(sender: String, listJson: String): Boolean {
+        if (listJson.isBlank() || listJson == "[]") return false
         return try {
-            val arr = JSONArray(excludedJson)
+            val arr = JSONArray(listJson)
             val senderLower = sender.trim().lowercase()
             val senderDigits = normalizePhoneDigits(sender)
             for (i in 0 until arr.length()) {
                 val entry = arr.optString(i, "").trim()
                 if (entry.isEmpty()) continue
-                val entryLower = entry.lowercase()
-                if (senderLower == entryLower || senderLower.contains(entryLower)) {
+
+                // dukung format "Nama (+62812...)" maupun "Nama" atau "0812..."
+                val namePart = entry.replace(Regex("\\s*\\([^)]*\\)\\s*$"), "").trim().lowercase()
+                val phonePart = Regex("\\(([^)]+)\\)").find(entry)?.groupValues?.getOrNull(1) ?: entry
+
+                if (namePart.isNotEmpty() && (senderLower == namePart || (namePart.length >= 3 && senderLower.contains(namePart)))) {
                     return true
                 }
-                val entryDigits = normalizePhoneDigits(entry)
+                val entryDigits = normalizePhoneDigits(phonePart)
                 if (entryDigits.length >= 6 && senderDigits.isNotEmpty() && senderDigits == entryDigits) {
                     return true
                 }

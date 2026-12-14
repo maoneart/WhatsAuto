@@ -27,6 +27,14 @@
 ---
 
 ## 🚀 Recent Milestones
+### 👥 Pemilih Kontak HP & Whitelist di "Daftar Kontak Saya" (v1.0.61+62 - 14 Desember 2026)
+- **Perubahan**:
+  1. **`AndroidManifest.xml` & `MainActivity.kt`**: Menambahkan izin `READ_CONTACTS` serta method channel `getDeviceContacts` untuk mengambil daftar nama & nomor dari buku kontak HP secara asinkron.
+  2. **`app_settings.dart` & `storage_service.dart`**: Menambahkan field `selectedContacts` (`flutter.selected_contacts`).
+  3. **`MaoneAutoNotificationService.kt`**: Pada mode `reply_to == "contacts"`, jika `selected_contacts` terisi maka hanya kontak terpilih yang dibalas (cocokkan nama maupun nomor HP `62...`); jika kosong tetap fallback ke semua kontak tersimpan.
+  4. **`contacts_tab.dart`**: Menambahkan bottom sheet pemilih kontak HP dengan pencarian & checkbox (plus input manual) untuk **Daftar Kontak Saya** maupun **Kecuali Kontak Tertentu**.
+  5. **`pubspec.yaml`**: Bump versi ke `1.0.61+62`.
+
 ### 🧹 Perbaikan Mode Pause, Once Canonical Key, Grup Suffix & Isolasi Simulasi (v1.0.60+61 - 14 Desember 2026)
 - **Perubahan**:
   1. **`MaoneAutoNotificationService.kt`**: Menambahkan guard mode `pause` (`reply_time_mode == "pause"`), menyamakan mode `once` (`has_replied_`) dengan `canonicalSenderKey()` + fallback kunci lama, membersihkan suffix `(N pesan)` sebelum `:` pada judul grup (`"Nama Grup (2 pesan): Budi"`), serta mengisolasi `simulateTestReply` (`isTestSimulation = true`) agar tidak menulis riwayat chat asli (`last_chat_ms_`, `welcomed_`, `default_replied_ms_`).
