@@ -89,10 +89,16 @@ class AutoResponderRuleCard extends StatelessWidget {
         : rule.incomingKeywords.trim();
 
     String replyPreview;
-    if (rule.useWebhook) {
-      replyPreview = '🌐 Web Server / Webhook';
-    } else if (rule.useAiReply) {
-      replyPreview = '🤖 Balasan AI Otomatis';
+    if (rule.replySource == 'ignore') {
+      replyPreview = '🚫 Jangan balas pesan ini';
+    } else if (rule.replySource == 'webhook' || rule.useWebhook) {
+      replyPreview = '🌐 Server web / Webhook';
+    } else if (rule.replySource == 'sheets' || rule.useGoogleSheets) {
+      replyPreview = '📊 Cari balasan di Google Sheets';
+    } else if (rule.replySource == 'chatgpt') {
+      replyPreview = '✨ Balasan otomatis oleh ChatGPT';
+    } else if (rule.replySource == 'gemini' || rule.useAiReply) {
+      replyPreview = '✨ Balasan otomatis oleh Gemini';
     } else if (rule.replyMessage.trim().isNotEmpty) {
       replyPreview = rule.replyMessage.trim();
     } else if (rule.extraReplies.isNotEmpty) {

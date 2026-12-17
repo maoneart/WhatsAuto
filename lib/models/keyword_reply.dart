@@ -6,9 +6,18 @@ class KeywordReply {
   String matchType; // 'exact', 'contains', 'regex', 'all'
   bool isEnabled; // Aktif / non-aktif
   bool useMenuReply; // Kompatibilitas lama: Menu Balas Proyek
-  bool useAiReply; // Opsi balasan: ChatGPT / AI
+  bool useAiReply; // Opsi balasan: ChatGPT / Gemini AI
   bool useWebhook; // Opsi balasan: Web Server / Webhook
   bool useGoogleSheets; // Opsi balasan: Google Sheets
+  String replySource; // 'text', 'chatgpt', 'gemini', 'sheets', 'webhook', 'ignore'
+  String targetScope; // 'all', 'individual', 'group'
+  List<String> specificContacts; // Kontak tertentu (kosong = semua orang)
+  List<String> ignoredContacts; // Kontak yang diabaikan (tidak pernah dibalas aturan ini)
+  bool scheduleEnabled; // Hanya jika: Kapan (jadwal jam khusus per aturan)
+  String scheduleStart; // 'HH:mm'
+  String scheduleEnd; // 'HH:mm'
+  int delaySeconds; // Hanya jika: Penundaan (detik)
+  int cooldownMinutes; // Hanya jika: Jeda setelah membalas (menit)
   bool sendEmailNotification; // Pemberitahuan Balasan: Kirim Email
   String? targetMenuProjectId; // ID proyek menu lama (jika ada)
   List<String> extraReplies; // Balasan tambahan ke-2, ke-3, dst. (kirim multi-chat dalam 1 perintah)
@@ -25,6 +34,15 @@ class KeywordReply {
     this.useAiReply = false,
     this.useWebhook = false,
     this.useGoogleSheets = false,
+    String? replySource,
+    this.targetScope = 'all',
+    List<String>? specificContacts,
+    List<String>? ignoredContacts,
+    this.scheduleEnabled = false,
+    this.scheduleStart = '08:00',
+    this.scheduleEnd = '17:00',
+    this.delaySeconds = 0,
+    this.cooldownMinutes = 0,
     this.sendEmailNotification = false,
     this.targetMenuProjectId,
     List<String>? extraReplies,
@@ -33,6 +51,14 @@ class KeywordReply {
             (incomingKeywords.trim() == '*'
                 ? 'all'
                 : (isExactMatch ? 'exact' : 'contains')),
+        replySource = replySource ??
+            (useWebhook
+                ? 'webhook'
+                : (useGoogleSheets
+                    ? 'sheets'
+                    : (useAiReply ? 'gemini' : 'text'))),
+        specificContacts = specificContacts ?? [],
+        ignoredContacts = ignoredContacts ?? [],
         extraReplies = extraReplies ?? [],
         subRules = subRules ?? [];
 
@@ -51,9 +77,18 @@ class KeywordReply {
         'matchType': matchType,
         'isEnabled': isEnabled,
         'useMenuReply': useMenuReply,
-        'useAiReply': useAiReply,
-        'useWebhook': useWebhook,
-        'useGoogleSheets': useGoogleSheets,
+        'useAiReply': useAiReply || replySource == 'chatgpt' || replySource == 'gemini',
+        'useWebhook': useWebhook || replySource == 'webhook',
+        'useGoogleSheets': useGoogleSheets || replySource == 'sheets',
+        'replySource': replySource,
+        'targetScope': targetScope,
+        if (specificContacts.isNotEmpty) 'specificContacts': specificContacts,
+        if (ignoredContacts.isNotEmpty) 'ignoredContacts': ignoredContacts,
+        'scheduleEnabled': scheduleEnabled,
+        'scheduleStart': scheduleStart,
+        'scheduleEnd': scheduleEnd,
+        'delaySeconds': delaySeconds,
+        'cooldownMinutes': cooldownMinutes,
         'sendEmailNotification': sendEmailNotification,
         if (targetMenuProjectId != null) 'targetMenuProjectId': targetMenuProjectId,
         if (extraReplies.isNotEmpty) 'extraReplies': extraReplies,
@@ -92,6 +127,23 @@ class KeywordReply {
       useAiReply: json['useAiReply'] ?? false,
       useWebhook: json['useWebhook'] ?? false,
       useGoogleSheets: json['useGoogleSheets'] ?? false,
+      replySource: json['replySource']?.toString(),
+      targetScope: (json['targetScope'] ?? 'all').toString(),
+      specificContacts: (json['specificContacts'] as List<dynamic>?)
+              ?.map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          [],
+      ignoredContacts: (json['ignoredContacts'] as List<dynamic>?)
+              ?.map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          [],
+      scheduleEnabled: json['scheduleEnabled'] ?? false,
+      scheduleStart: (json['scheduleStart'] ?? '08:00').toString(),
+      scheduleEnd: (json['scheduleEnd'] ?? '17:00').toString(),
+      delaySeconds: (json['delaySeconds'] as num?)?.toInt() ?? 0,
+      cooldownMinutes: (json['cooldownMinutes'] as num?)?.toInt() ?? 0,
       sendEmailNotification: json['sendEmailNotification'] ?? false,
       targetMenuProjectId: json['targetMenuProjectId']?.toString(),
       extraReplies: parsedExtras,

@@ -52,10 +52,22 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
           existingRule: _subRules[index],
           isSubRule: true,
           ruleNumber: index + 1,
+          onDuplicate: (clone) {
+            setState(() {
+              _subRules.insert(index + 1, clone);
+              widget.parentRule.subRules = List<KeywordReply>.from(_subRules);
+            });
+          },
+          onDelete: () {
+            setState(() {
+              _subRules.removeAt(index);
+              widget.parentRule.subRules = List<KeywordReply>.from(_subRules);
+            });
+          },
         ),
       ),
     );
-    if (updated != null) {
+    if (updated != null && index < _subRules.length) {
       setState(() {
         _subRules[index] = updated;
         widget.parentRule.subRules = List<KeywordReply>.from(_subRules);

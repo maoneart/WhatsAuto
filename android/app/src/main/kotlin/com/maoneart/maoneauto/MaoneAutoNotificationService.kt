@@ -36,6 +36,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
     companion object {
         const val MULTI_REPLY_SEP = "\u001E<<MAONE_NEXT_CHAT>>\u001E"
+        const val IGNORE_RULE_SENTINEL = "\u001E<<MAONE_IGNORE_RULE>>\u001E"
         var isServiceConnected: Boolean = false
         var instance: MaoneAutoNotificationService? = null
 
@@ -61,6 +62,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
     private val processedKeys = mutableMapOf<String, Long>()
     private val lastReplyPerSender = mutableMapOf<String, Long>()
     private val recentSentReplies = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var lastMatchedRuleDelaySeconds: Int = 0
     private var contactDb: ContactHistoryDb? = null
 
     private fun getDb(): ContactHistoryDb? {
@@ -320,20 +322,11 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             ServiceLogManager.log("📩 Notif masuk dari $packageName: '$cleanSender' -> '$cleanMsg'")
 
-            // 2c. Deteksi & Filter Pesan Grup WhatsApp (Akurat menggunakan EXTRA_IS_GROUP_CONVERSATION)
+            // 2c. Deteksi Pesan Grup WhatsApp (Filter individu/grup kini diatur per-aturan di menu 'Siapa')
             val isGroup = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
             } else {
                 cleanSender.contains(" @ ")
-            }
-            val enableGroups = prefs.getBoolean("flutter.enable_groups", false)
-            val aiReplyGroup = prefs.getBoolean("flutter.ai_reply_group", false)
-            val isAiReplyEnabled = prefs.getBoolean("flutter.ai_reply_enabled", false)
-            val allowGroupForAi = isAiReplyEnabled && aiReplyGroup
-            if (isGroup && !enableGroups && !allowGroupForAi) {
-                processedKeys[messageKey] = now
-                ServiceLogManager.log("👥 Abaikan pesan grup '$cleanSender' karena fitur Grup dinonaktifkan")
-                return
             }
             if (isGroup) {
                 val excludedGroupsJson = prefs.getString("flutter.excluded_groups", "[]") ?: "[]"
@@ -404,6 +397,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
 
             // 6. Hitung teks balasan dengan Tree Menu & Rule Kata Kunci
+            lastMatchedRuleDelaySeconds = 0
             val replyText = computeReply(
                 sender = cleanSender,
                 messageText = cleanMsg,
@@ -414,8 +408,8 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 chatJid = chatJid,
                 priorThreadActivityMs = if (hasPriorSelfMessageInThread) maxOf(priorSelfMessageMs, now - 1000L) else 0L
             )
-            if (replyText.isNullOrBlank()) {
-                ServiceLogManager.log("ℹ️ Tidak ada aturan balasan untuk '$cleanMsg' dari '$cleanSender'")
+            if (replyText.isNullOrBlank() || replyText == IGNORE_RULE_SENTINEL) {
+                ServiceLogManager.log("ℹ️ Tidak ada balasan dikirim untuk '$cleanMsg' dari '$cleanSender'")
                 return
             }
 
@@ -468,11 +462,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             ServiceLogManager.log("🚀 Membalas '$cleanSender' (${messagesToSend.size} chat): '${messagesToSend.first()}'")
 
-            val baseDelayMs = if (replyTimeMode == "delay" && replyDelaySeconds > 0) {
-                (replyDelaySeconds * 1000).toLong()
+            val effectiveDelaySec = if (lastMatchedRuleDelaySeconds > 0) {
+                lastMatchedRuleDelaySeconds
+            } else if (replyTimeMode == "delay" && replyDelaySeconds > 0) {
+                replyDelaySeconds
             } else {
-                0L
+                0
             }
+            val baseDelayMs = (effectiveDelaySec * 1000).toLong()
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             for (i in messagesToSend.indices) {
                 val msgPart = messagesToSend[i]
@@ -1023,10 +1020,51 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return false
             }
 
+            fun isRuleWithinTimeWindow(rule: JSONObject): Boolean {
+                if (!rule.optBoolean("scheduleEnabled", false)) return true
+                return try {
+                    val startStr = rule.optString("scheduleStart", "08:00")
+                    val endStr = rule.optString("scheduleEnd", "17:00")
+                    val sp = startStr.split(":")
+                    val ep = endStr.split(":")
+                    if (sp.size != 2 || ep.size != 2) return true
+                    val startMin = sp[0].toInt() * 60 + sp[1].toInt()
+                    val endMin = ep[0].toInt() * 60 + ep[1].toInt()
+                    val cal = Calendar.getInstance()
+                    val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+                    if (startMin <= endMin) nowMin in startMin..endMin else (nowMin >= startMin || nowMin <= endMin)
+                } catch (_: Exception) {
+                    true
+                }
+            }
+
             fun matchRuleWithGroups(rule: JSONObject, targetType: String): Pair<Boolean, List<String>> {
                 if (!rule.optBoolean("isEnabled", true)) return Pair(false, emptyList())
                 val mt = resolveRuleMatchType(rule)
                 if (mt != targetType) return Pair(false, emptyList())
+                // Cek kondisi "Hanya jika": Siapa (Penerima + Kontak tertentu + Kontak diabaikan), Kapan, Jeda
+                val scope = rule.optString("targetScope", "all").lowercase()
+                if (scope == "individual" && isGroup) return Pair(false, emptyList())
+                if (scope == "group" && !isGroup) return Pair(false, emptyList())
+                val ignoredArr = rule.optJSONArray("ignoredContacts")
+                if (ignoredArr != null && ignoredArr.length() > 0 && isSenderInList(sender, ignoredArr.toString(), chatJid)) {
+                    return Pair(false, emptyList())
+                }
+                val specificArr = rule.optJSONArray("specificContacts")
+                if (specificArr != null && specificArr.length() > 0 && !isSenderInList(sender, specificArr.toString(), chatJid)) {
+                    return Pair(false, emptyList())
+                }
+                if (!isRuleWithinTimeWindow(rule)) return Pair(false, emptyList())
+                val cooldownMins = rule.optInt("cooldownMinutes", 0)
+                if (cooldownMins > 0 && !isTestSimulation) {
+                    val ruleId = rule.optString("id", "")
+                    if (ruleId.isNotEmpty()) {
+                        val lastRuleMs = prefs.getLong("flutter.rule_cooldown_${ruleId}_$senderKey", 0L)
+                        if (lastRuleMs > 0L && (nowMs - lastRuleMs) < cooldownMins.toLong() * 60_000L) {
+                            return Pair(false, emptyList())
+                        }
+                    }
+                }
                 val rawKeywords = rule.optString("incomingKeywords", "").trim()
                 if (rawKeywords.isEmpty()) return Pair(false, emptyList())
                 return when (mt) {
@@ -1106,6 +1144,13 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             fun executeMatchedRule(rule: JSONObject, newRulePath: String, regexGroups: List<String> = emptyList()): String? {
                 val hasSub = hasActiveSubRules(rule)
+                val ruleId = rule.optString("id", "")
+                val cooldownMins = rule.optInt("cooldownMinutes", 0)
+                val ruleDelaySec = rule.optInt("delaySeconds", 0)
+                if (ruleDelaySec > 0) {
+                    lastMatchedRuleDelaySeconds = ruleDelaySec
+                }
+
                 fun updateRuleSession() {
                     val ed = prefs.edit()
                         .putString(sessionPrefKey, "idle")
@@ -1115,7 +1160,25 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     } else {
                         ed.remove(sessionRulePathKey)
                     }
+                    if (cooldownMins > 0 && ruleId.isNotEmpty() && !isTestSimulation) {
+                        ed.putLong("flutter.rule_cooldown_${ruleId}_$senderKey", nowMs)
+                    }
                     ed.apply()
+                }
+
+                val replySource = rule.optString("replySource", "").lowercase().ifEmpty {
+                    when {
+                        rule.optBoolean("useWebhook", false) -> "webhook"
+                        rule.optBoolean("useGoogleSheets", false) -> "sheets"
+                        rule.optBoolean("useAiReply", false) -> "gemini"
+                        else -> "text"
+                    }
+                }
+
+                if (replySource == "ignore") {
+                    updateRuleSession()
+                    ServiceLogManager.log("🚫 Aturan 'Jangan balas' cocok untuk '$cleanMsg' -> hentikan evaluasi")
+                    return IGNORE_RULE_SENTINEL
                 }
 
                 val rep = formatTags(applyRegexGroups(rule.optString("replyMessage", ""), regexGroups), sender, cleanMsg)
@@ -1132,7 +1195,27 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                         return if (rep.isBlank() || rep.equals("Menu Balas", ignoreCase = true)) menuText else "$rep\n\n$menuText"
                     }
                 }
-                if (rule.optBoolean("useWebhook", false)) {
+                if (replySource == "sheets") {
+                    val sheetStr = prefs.getString("flutter.spreadsheet_items_cache", null)
+                    if (!sheetStr.isNullOrEmpty()) {
+                        try {
+                            val sheetArr = JSONArray(sheetStr)
+                            for (si in 0 until sheetArr.length()) {
+                                val item = sheetArr.getJSONObject(si)
+                                val kwList = parseKeywordList(item.optString("keyword", ""))
+                                if (kwList.any { it == lowerCleanMsg || it == normalizedMsg || lowerCleanMsg.contains(it) }) {
+                                    val sRep = formatTags(item.optString("reply", ""), sender, cleanMsg)
+                                    if (sRep.isNotBlank()) {
+                                        updateRuleSession()
+                                        return sRep
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    return null
+                }
+                if (replySource == "webhook") {
                     val webhookUrl = prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
                         prefs.getString("server_webhook_url", "") ?: ""
                     } ?: ""
@@ -1143,15 +1226,11 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     }
                     return null
                 }
-                if (rule.optBoolean("useAiReply", false)) {
-                    if (canAiReply) {
-                        val aiRep = queryAi(sender, cleanMsg, prefs)
-                        if (!aiRep.isNullOrBlank()) {
-                            updateRuleSession()
-                            return formatTags(aiRep, sender, cleanMsg)
-                        }
-                    } else {
-                        ServiceLogManager.log("🤖 Balasan AI dilewati untuk ${if (isGroup) "Grup" else "Pribadi"} karena sakelar AI khusus ini nonaktif")
+                if (replySource == "chatgpt" || replySource == "gemini") {
+                    val aiRep = queryAi(sender, cleanMsg, prefs)
+                    if (!aiRep.isNullOrBlank()) {
+                        updateRuleSession()
+                        return formatTags(aiRep, sender, cleanMsg)
                     }
                     return null
                 }

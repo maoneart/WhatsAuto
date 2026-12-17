@@ -910,6 +910,17 @@
   3. **Pencocokan pola (`*`)** (`pattern`, wildcard `*halo*`, `halo*`, `*halo`, plus kompatibilitas `contains` lama)
   4. **Pencocokan pola ahli (`</>`)** (`regex`, lengkap dengan capturing group `$1`, `$2`, ... di teks balasan)
 
+### 🧩 Bottom Sheet "Apa balasannya?", Layar "Siapa", & "Hanya jika" Penuh (v1.1.2+71 - 17 Desember 2026)
+- **Bottom Sheet "Apa balasannya?"** (`add_edit_keyword_reply_screen.dart`): 6 mode aktif persis AutoResponder (*Teks*, *ChatGPT*, *Gemini*, *Google Sheets*, *Server web*, *Jangan balas*).
+- **Bagian "Hanya jika · Pilihan" Aktif 100%**:
+  - **Siapa** (`rule_who_screen.dart`): Layar khusus *Penerima* (Individu / Grup / Keduanya), *Kontak tertentu* + *Tambahkan dari kontak*, dan *Kontak yang diabaikan* + *Tambahkan dari kontak*.
+  - **Kapan**: Jadwal jam khusus per aturan (lintas tengah malam).
+  - **Penundaan**: Delay khusus per aturan (detik).
+  - **Jeda setelah membalas**: Cooldown per pengirim khusus aturan (menit/jam/hari/bulan).
+  - **Aturan lanjutan**: Preview cabang (`1 · 2 >`) + tombol **Duplikat aturan** & **Hapus aturan**.
+- **Navbar Bawah Dirampingkan**: Tab **Kontak** dihapus dari `main_navigation_screen.dart` (kini 2 tab bersih: **Beranda** & **Alat**) karena filter kontak sudah menyatu di layar **Siapa** tiap aturan.
+- **Engine Native & Simulator**: Semua kondisi *Siapa* (scope + whitelist/blacklist via nama & JID), *Kapan*, *Penundaan*, *Jeda*, dan 6 sumber balasan (termasuk `ignore` menghentikan evaluasi aturan di bawahnya) aktif penuh di `MaoneAutoNotificationService.kt` dan `auto_reply_engine.dart`.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

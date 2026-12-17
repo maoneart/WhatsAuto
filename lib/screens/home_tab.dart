@@ -97,10 +97,18 @@ class _HomeTabState extends State<HomeTab> {
         builder: (_) => AddEditKeywordReplyScreen(
           existingRule: _rules[index],
           ruleNumber: index + 1,
+          onDuplicate: (clone) async {
+            setState(() => _rules.insert(index + 1, clone));
+            await _persistRules();
+          },
+          onDelete: () async {
+            setState(() => _rules.removeAt(index));
+            await _persistRules();
+          },
         ),
       ),
     );
-    if (updated != null) {
+    if (updated != null && index < _rules.length) {
       setState(() => _rules[index] = updated);
       await _persistRules();
     }

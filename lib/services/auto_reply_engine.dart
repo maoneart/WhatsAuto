@@ -384,6 +384,23 @@ class AutoReplyEngine {
               : (rule.isExactMatch ? 'exact' : 'pattern'));
       if (mt == 'contains') mt = 'pattern';
       if (mt != targetType) return null;
+      if (rule.targetScope == 'individual' && isGroup) return null;
+      if (rule.targetScope == 'group' && !isGroup) return null;
+      if (rule.ignoredContacts.isNotEmpty && _isSenderInList(senderId, rule.ignoredContacts)) return null;
+      if (rule.specificContacts.isNotEmpty && !_isSenderInList(senderId, rule.specificContacts)) return null;
+      if (rule.scheduleEnabled) {
+        final sp = rule.scheduleStart.split(':');
+        final ep = rule.scheduleEnd.split(':');
+        if (sp.length == 2 && ep.length == 2) {
+          final startMin = (int.tryParse(sp[0]) ?? 0) * 60 + (int.tryParse(sp[1]) ?? 0);
+          final endMin = (int.tryParse(ep[0]) ?? 23) * 60 + (int.tryParse(ep[1]) ?? 59);
+          final nowMin = now.hour * 60 + now.minute;
+          final inside = startMin <= endMin
+              ? (nowMin >= startMin && nowMin <= endMin)
+              : (nowMin >= startMin || nowMin <= endMin);
+          if (!inside) return null;
+        }
+      }
       final rawKw = rule.incomingKeywords.trim();
       if (rawKw.isEmpty) return null;
       if (mt == 'all') return const [];
@@ -459,13 +476,23 @@ class AutoReplyEngine {
         final rep = applyTags(applyRegexGroups(rule.replyMessage, groups), senderId: senderId, incomingMessage: cleanMsg);
         return (rep.trim().isEmpty || rep.trim() == 'Menu Balas') ? menuText : '$rep\n\n$menuText';
       }
-      if (rule.useWebhook) {
+      if (rule.replySource == 'ignore') {
         syncSession();
-        return '🌐 [Pesan diproses via Web Server]';
+        return '__MAONE_IGNORE__';
       }
-      if (rule.useAiReply) {
+      if (rule.replySource == 'sheets' || rule.useGoogleSheets) {
         syncSession();
-        return '🤖 [Balasan otomatis oleh AI]';
+        return '📊 [Balasan dicari di Google Sheets]';
+      }
+      if (rule.replySource == 'webhook' || rule.useWebhook) {
+        syncSession();
+        return '🌐 [Pesan diproses via Server web]';
+      }
+      if (rule.replySource == 'chatgpt' || rule.replySource == 'gemini' || rule.useAiReply) {
+        syncSession();
+        return rule.replySource == 'chatgpt'
+            ? '✨ [Balasan otomatis oleh ChatGPT]'
+            : '✨ [Balasan otomatis oleh Gemini]';
       }
       syncSession();
       final parts = rule.allReplies
@@ -498,10 +525,12 @@ class AutoReplyEngine {
         final activeSubs = findSubRulesForPath(activePath);
         if (activeSubs != null && activeSubs.isNotEmpty) {
           final subRes = evalList(activeSubs, activePath, true);
+          if (subRes == '__MAONE_IGNORE__') return '';
           if (subRes != null && subRes.isNotEmpty) return subRes;
         }
       }
       final rootRes = evalList(keywordReplies, '', false);
+      if (rootRes == '__MAONE_IGNORE__') return '';
       if (rootRes != null && rootRes.isNotEmpty) return rootRes;
     }
 

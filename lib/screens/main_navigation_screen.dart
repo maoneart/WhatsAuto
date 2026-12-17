@@ -6,7 +6,6 @@ import '../services/storage_service.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/glassmorphism_modal.dart';
 import 'home_tab.dart';
-import 'contacts_tab.dart';
 import 'tools_tab.dart';
 
 class MainNavigationScreen extends StatefulWidget {
@@ -134,7 +133,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
         onOpenAppDetails: _openAppDetails,
         onRebindService: _rebindService,
       ),
-      ContactsTab(settings: _settings, onSettingsChanged: _onSettingsChanged),
       ToolsTab(
         settings: _settings,
         onSettingsChanged: _onSettingsChanged,
@@ -145,9 +143,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
       ),
     ];
 
+    final safeIndex = _currentIndex >= tabs.length ? 0 : _currentIndex;
+
     return Scaffold(
       backgroundColor: p.bg,
-      body: tabs[_currentIndex],
+      body: tabs[safeIndex],
       bottomNavigationBar: ClipRect(
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -159,7 +159,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
               ),
             ),
             child: BottomNavigationBar(
-              currentIndex: _currentIndex,
+              currentIndex: safeIndex,
               onTap: (index) => setState(() => _currentIndex = index),
               backgroundColor: Colors.transparent,
               selectedItemColor: IosPalette.accent,
@@ -173,11 +173,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                   icon: Icon(Icons.home_outlined),
                   activeIcon: Icon(Icons.home_rounded),
                   label: 'Beranda',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.people_outline_rounded),
-                  activeIcon: Icon(Icons.people_rounded),
-                  label: 'Kontak',
                 ),
                 BottomNavigationBarItem(
                   icon: Icon(Icons.grid_view_outlined),
