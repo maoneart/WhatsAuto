@@ -884,6 +884,10 @@
 - **Keputusan**: Menghapus fitur Balasan Default dari Home (`home_tab.dart`), engine background (`MaoneAutoNotificationService.kt`), dan simulator (`auto_reply_engine.dart`) karena sudah digantikan oleh **Pesan Selamat Datang (Welcome Message)**.
 - **Jeda Dinamis Anti-Spam**: Menambahkan `welcomeCooldownDays` (default `30` hari / 1 bulan) di `AppSettings` & `StorageService`, serta pilihan **1 Bulan (30 hari)**, **5 Bulan (150 hari)**, dan **12 Bulan (365 hari)** di `welcome_message_screen.dart` dan sinkronisasi status cooldown di `settings_screen.dart`. Kontak yang aktif chat dalam rentang durasi tersebut di SQLite DB tidak akan pernah menerima pesan sambutan lagi.
 
+### ✨ Dedup Menu Beranda & Alat + Fix Build Dart (v1.0.66+67 - 17 Desember 2026)
+- `lib/services/auto_reply_engine.dart`: Memperbaiki typo `isNotEmpty()` menjadi `.isNotEmpty`.
+- `lib/screens/home_tab.dart` & `lib/screens/tools_tab.dart`: Menghapus semua menu dobel — **Tanggapan Uji / Simulator Chat** kini hanya ada 1 di header Beranda; menu **Kata Kunci**, **Menu Balas**, **Balasan AI**, **Google Sheets**, **Pengaturan**, dan **Tentang Aplikasi** yang dobel dihapus dari body Tab Alat sehingga Tab Alat fokus pada **Pesan Sambutan**, **Aplikasi Terhubung**, **Webhook Server**, dan **Catatan Cepat**.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

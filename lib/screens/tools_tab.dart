@@ -4,14 +4,8 @@ import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../services/storage_service.dart';
 import '../theme/ios_theme.dart';
-import 'about_screen.dart';
-import 'ai_reply_screen.dart';
-import 'keyword_reply_list_screen.dart';
-import 'menu_reply_screen.dart';
 import 'quick_notes_screen.dart';
 import 'settings_screen.dart';
-import 'spreadsheet_sync_screen.dart';
-import 'test_reply_simulator_screen.dart';
 import 'webhook_server_screen.dart';
 import 'welcome_message_screen.dart';
 
@@ -240,60 +234,18 @@ class _ToolsTabState extends State<ToolsTab> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          const IosSectionHeader('Otomasi & AI', padding: EdgeInsets.fromLTRB(4, 8, 4, 8)),
+          const IosSectionHeader('Sapaan & Utilitas', padding: EdgeInsets.fromLTRB(4, 8, 4, 8)),
           IosGroupedCard(
             children: [
-              IosListRow(
-                icon: Icons.local_offer_rounded,
-                iconColor: IosPalette.iosOrange,
-                title: 'Kata Kunci',
-                subtitle: 'Aturan balasan & impor/ekspor CSV',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const KeywordReplyListScreen()),
-                ),
-              ),
-              IosListRow(
-                icon: Icons.auto_awesome_rounded,
-                iconColor: IosPalette.iosPurple,
-                title: 'Balasan AI',
-                subtitle: '9Router lokal & Gemini Cloud',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const AiReplyScreen()),
-                ),
-              ),
-              IosListRow(
-                icon: Icons.account_tree_rounded,
-                iconColor: IosPalette.accent,
-                title: 'Menu Balas',
-                subtitle: 'Pohon menu opsi bertingkat',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const MenuReplyScreen()),
-                ),
-              ),
-              IosListRow(
-                icon: Icons.table_chart_rounded,
-                iconColor: IosPalette.iosBlue,
-                title: 'Lembar Kerja (Sheets)',
-                subtitle: 'Sinkronisasi Google Spreadsheet',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SpreadsheetSyncScreen()),
-                ),
-              ),
               IosListRow(
                 icon: Icons.waving_hand_rounded,
                 iconColor: IosPalette.iosTeal,
                 title: 'Pesan Sambutan',
-                subtitle: 'Sapaan otomatis chat pertama',
+                subtitle: 'Sapaan kontak baru (jeda ${widget.settings.welcomeCooldownDays >= 365 ? "12 Bulan" : widget.settings.welcomeCooldownDays >= 150 ? "5 Bulan" : "1 Bulan"})',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const WelcomeMessageScreen()),
                 ),
               ),
-            ],
-          ),
-
-          const IosSectionHeader('Pengembang & Utilitas', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
-          IosGroupedCard(
-            children: [
               IosListRow(
                 icon: Icons.apps_rounded,
                 iconColor: IosPalette.accent,
@@ -311,43 +263,12 @@ class _ToolsTabState extends State<ToolsTab> {
                 ),
               ),
               IosListRow(
-                icon: Icons.forum_rounded,
-                iconColor: IosPalette.iosBlue,
-                title: 'Tanggapan Uji',
-                subtitle: 'Simulator chat interaktif',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TestReplySimulatorScreen()),
-                ),
-              ),
-              IosListRow(
                 icon: Icons.description_rounded,
                 iconColor: IosPalette.iosOrange,
                 title: 'Catatan Cepat',
                 subtitle: 'Template & memo pesan bisnis',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const QuickNotesScreen()),
-                ),
-              ),
-            ],
-          ),
-
-          const IosSectionHeader('Pengaturan & Info', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
-          IosGroupedCard(
-            children: [
-              IosListRow(
-                icon: Icons.settings_rounded,
-                iconColor: const Color(0xFF636366),
-                title: 'Pengaturan',
-                subtitle: 'Tema Dark / White, Izin & Tentang',
-                onTap: _openSettings,
-              ),
-              IosListRow(
-                icon: Icons.info_rounded,
-                iconColor: IosPalette.iosBlue,
-                title: 'Tentang Aplikasi',
-                subtitle: 'MaoneAuto v1.0.53',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const AboutScreen()),
                 ),
               ),
             ],

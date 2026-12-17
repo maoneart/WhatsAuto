@@ -590,7 +590,7 @@ class AutoReplyEngine {
     }
 
     // D2. Pesan Selamat Datang (Welcome Message) — jeda dinamis 1/5/12 bulan konsisten dengan service Android
-    if (settings.welcomeMessageEnabled && settings.welcomeMessage.trim().isNotEmpty()) {
+    if (settings.welcomeMessageEnabled && settings.welcomeMessage.trim().isNotEmpty) {
       final cooldownDays = settings.welcomeCooldownDays > 0 ? settings.welcomeCooldownDays : 30;
       final prevWelcomed = _defaultRepliedTime[senderKey];
       final isFirstWelcome = prevChat == null && prevWelcomed == null;

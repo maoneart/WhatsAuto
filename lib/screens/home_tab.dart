@@ -246,19 +246,10 @@ class _HomeTabState extends State<HomeTab> {
             ],
           ),
 
-          // 4. Pengujian & Diagnostik (1 Grup Bersih)
-          const IosSectionHeader('Uji & Diagnostik', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
+          // 3. Diagnostik
+          const IosSectionHeader('Diagnostik', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
           IosGroupedCard(
             children: [
-              IosListRow(
-                icon: Icons.forum_rounded,
-                iconColor: IosPalette.accent,
-                title: 'Tanggapan Uji',
-                subtitle: 'Simulasi alur menu dan kata kunci',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TestReplySimulatorScreen()),
-                ),
-              ),
               IosListRow(
                 icon: Icons.monitor_heart_rounded,
                 iconColor: IosPalette.iosBlue,
