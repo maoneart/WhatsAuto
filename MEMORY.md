@@ -876,6 +876,10 @@
   2. `android/app/src/main/kotlin/com/maoneart/maoneauto/MaoneAutoNotificationService.kt`: Menambahkan passive chat tracking agar setiap pesan masuk maupun balasan manual **selalu** dicatat ke SQLite DB (bahkan saat bot OFF/Pause/di luar jam aktif), memperketat `canonicalSenderKey` (hapus `~`, `· N pesan`, dash Unicode), dan membaca batas 7 hari balasan default & welcome langsung dari SQLite DB (`max(lastChatMs, lastDefaultReplyMs)`).
   3. `android/app/src/main/kotlin/com/maoneart/maoneauto/MainActivity.kt` & `lib/screens/settings_screen.dart`: Menghubungkan modal **Riwayat Kontak & Reset 7 Hari** ke SQLite DB serta menampilkan nama kontak & jumlah chat (`chatCount× chat`).
 
+### 🔒 Anti-Bocor Balasan Default via WhatsApp JID & Histori Thread (v1.0.64+65 - 17 Desember 2026)
+- `ContactHistoryDb.kt` (DB v2): Menambahkan kolom `chat_jid` dan pencarian ganda (`sender_key = ? OR chat_jid = ?`) sehingga perubahan format nama/nomor di notifikasi WhatsApp tidak lagi dianggap kontak baru.
+- `MaoneAutoNotificationService.kt`: Menambahkan filter `FLAG_GROUP_SUMMARY`, ekstraksi `notification.shortcutId`/`sbn.tag` (ekstrak nomor langsung dari JID `628xxx@s.whatsapp.net`), normalisasi format `"+62 ... (~Nama)"`, serta deteksi pesan pemilik sebelumnya di `MessagingStyle.messages` agar obrolan aktif tidak pernah mendapat balasan default.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

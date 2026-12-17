@@ -129,14 +129,16 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             val notification = sbn.notification ?: return
 
-            // 1. Abaikan notifikasi sistem atau ongoing event (panggilan telepon, backup, uploading)
+            // 1. Abaikan notifikasi sistem, ongoing event (panggilan/backup), atau group summary ("2 pesan dari 2 obrolan")
             if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+            if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
             // 2. Baca pengaturan dari Flutter SharedPreferences & siapkan SQLite DB
             val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             val db = getDb()
             val now = System.currentTimeMillis()
             val extras = notification.extras ?: return
+            val chatJid = extractChatJid(sbn, notification)
 
             // Ekstraksi Title & Text lebih awal agar aktivitas chat/nomor yang sering WA SELALU terekam ke DB APK
             var rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -146,12 +148,15 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
 
             var rawText = ""
+            var hasPriorSelfMessageInThread = false
+            var priorSelfMessageMs = 0L
             try {
                 val messagingStyle = androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
                 if (messagingStyle != null && messagingStyle.messages.isNotEmpty()) {
-                    val lastMsg = messagingStyle.messages.lastOrNull()
+                    val selfDisplayName = extras.getCharSequence("android.selfDisplayName")?.toString()
+                    val allMsgs = messagingStyle.messages
+                    val lastMsg = allMsgs.lastOrNull()
                     if (lastMsg != null) {
-                        val selfDisplayName = extras.getCharSequence("android.selfDisplayName")?.toString()
                         val person = lastMsg.person
                         val personName = person?.name?.toString()
 
@@ -170,8 +175,8 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                                     !targetSender.equals("WhatsApp", ignoreCase = true) &&
                                     !targetSender.equals("WA Business", ignoreCase = true)
                                 ) {
-                                    val key = canonicalSenderKey(targetSender)
-                                    db?.markManualPause(key, targetSender, now)
+                                    val key = resolveSenderKey(targetSender, chatJid)
+                                    db?.markManualPause(key, targetSender, now, chatJid)
                                     if (prefs.getBoolean("flutter.auto_pause_on_manual", false)) {
                                         prefs.edit().putLong("flutter.manual_pause_ms_$key", now).apply()
                                         ServiceLogManager.log("✋ Deteksi balas manual ke '$targetSender' -> tersimpan di DB & Auto-Pause aktif")
@@ -183,6 +188,22 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                                 ServiceLogManager.log("⏸️ Abaikan: Pesan terakhir di chat dikirim oleh diri sendiri/bot (echo)")
                             }
                             return
+                        }
+
+                        // Cek apakah di thread notifikasi ini sudah ada balasan dari pemilik HP sebelumnya (tanda chat aktif)
+                        if (allMsgs.size > 1) {
+                            for (idx in 0 until allMsgs.size - 1) {
+                                val m = allMsgs[idx]
+                                val mp = m.person
+                                val mpName = mp?.name?.toString()
+                                val mIsSelf = mp == null || (selfDisplayName != null && mpName.equals(selfDisplayName, ignoreCase = true))
+                                if (mIsSelf) {
+                                    hasPriorSelfMessageInThread = true
+                                    if (m.timestamp > priorSelfMessageMs) {
+                                        priorSelfMessageMs = m.timestamp
+                                    }
+                                }
+                            }
                         }
 
                         if (!lastMsg.text.isNullOrBlank()) {
@@ -256,8 +277,8 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             // Selalu simpan/perbarui kontak & waktu chat ke Database SQLite APK (bahkan saat auto-reply OFF/Pause/di luar jadwal)
             // agar kontak yang sering WA tidak pernah dianggap kontak baru / tidak aktif 7 hari.
-            val senderKey = canonicalSenderKey(cleanSender)
-            val prevContactRecord = db?.recordChatActivity(senderKey, cleanSender, now)
+            val senderKey = resolveSenderKey(cleanSender, chatJid)
+            val prevContactRecord = db?.recordChatActivity(senderKey, cleanSender, now, chatJid)
 
             val isEnabled = prefs.getBoolean("flutter.is_auto_reply_enabled", false)
             if (!isEnabled) {
@@ -387,7 +408,16 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
 
             // 6. Hitung teks balasan dengan Tree Menu & Rule Kata Kunci
-            val replyText = computeReply(cleanSender, cleanMsg, prefs, isGroup, isTestSimulation = false, prevContactRecord = prevContactRecord)
+            val replyText = computeReply(
+                sender = cleanSender,
+                messageText = cleanMsg,
+                prefs = prefs,
+                isGroup = isGroup,
+                isTestSimulation = false,
+                prevContactRecord = prevContactRecord,
+                chatJid = chatJid,
+                priorThreadActivityMs = if (hasPriorSelfMessageInThread) maxOf(priorSelfMessageMs, now - 1000L) else 0L
+            )
             if (replyText.isNullOrBlank()) {
                 ServiceLogManager.log("ℹ️ Tidak ada aturan balasan untuk '$cleanMsg' dari '$cleanSender'")
                 return
@@ -815,7 +845,9 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         prefs: android.content.SharedPreferences,
         isGroup: Boolean = false,
         isTestSimulation: Boolean = false,
-        prevContactRecord: ContactRecord? = null
+        prevContactRecord: ContactRecord? = null,
+        chatJid: String = "",
+        priorThreadActivityMs: Long = 0L
     ): String? {
         val cleanMsg = messageText.trim()
         if (cleanMsg.isEmpty()) return null
@@ -831,7 +863,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val aiReplyGroup = prefs.getBoolean("flutter.ai_reply_group", false)
         val canAiReply = isAiReplyEnabled && (if (isGroup) aiReplyGroup else aiReplyPersonal)
 
-        val senderKey = canonicalSenderKey(sender)
+        val senderKey = resolveSenderKey(sender, chatJid)
         val sessionPrefKey = "flutter.session_$senderKey"
         val sessionProjectPrefKey = "flutter.session_project_$senderKey"
         val currentParent = prefs.getString(sessionPrefKey, null)
@@ -842,11 +874,12 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val nowMs = System.currentTimeMillis()
         val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
         val db = if (!isTestSimulation) getDb() else null
-        val dbRecord = prevContactRecord ?: db?.getContact(senderKey)
+        val dbRecord = prevContactRecord ?: db?.getContact(senderKey, chatJid)
         val lastChatKey = "flutter.last_chat_ms_$senderKey"
         val legacyLastChatMs = if (senderKey != sender) prefs.getLong("flutter.last_chat_ms_$sender", 0L) else 0L
         val prevChatMs = maxOf(
             dbRecord?.lastChatMs ?: 0L,
+            priorThreadActivityMs,
             prefs.getLong(lastChatKey, 0L),
             legacyLastChatMs
         )
@@ -856,7 +889,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         if (!isTestSimulation) {
             prefs.edit().putLong(lastChatKey, nowMs).apply()
             if (prevContactRecord == null) {
-                db?.recordChatActivity(senderKey, sender, nowMs)
+                db?.recordChatActivity(senderKey, sender, nowMs, chatJid)
             }
         }
 
@@ -1295,7 +1328,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 if (isFirstTime || isInactiveSevenDays) {
                     if (!isTestSimulation) {
                         prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
-                        db?.markWelcomed(senderKey, sender, nowMs)
+                        db?.markWelcomed(senderKey, sender, nowMs, chatJid)
                     }
                     return formatTags(welcomeText, sender, cleanMsg)
                 }
@@ -1326,7 +1359,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             if (isFirstDefault || isInactiveSevenDaysDefault) {
                 if (!isTestSimulation) {
                     prefs.edit().putLong(defaultLastKey, nowMs).apply()
-                    db?.markDefaultReplied(senderKey, sender, nowMs)
+                    db?.markDefaultReplied(senderKey, sender, nowMs, chatJid)
                 }
                 return formatTags(defaultReply, sender, cleanMsg)
             }
@@ -1417,6 +1450,33 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         }
     }
 
+    private fun extractChatJid(sbn: StatusBarNotification, notification: Notification): String {
+        val shortcutId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            notification.shortcutId?.trim() ?: ""
+        } else {
+            ""
+        }
+        if (shortcutId.length >= 6 && !shortcutId.equals("summary", ignoreCase = true)) {
+            return shortcutId
+        }
+        val tag = sbn.tag?.trim() ?: ""
+        if (tag.length >= 6 && !tag.equals("summary", ignoreCase = true) && !tag.matches(Regex("^\\d{1,5}$"))) {
+            return tag
+        }
+        return ""
+    }
+
+    private fun resolveSenderKey(rawSender: String, chatJid: String): String {
+        if (chatJid.isNotBlank()) {
+            val jidPhoneMatch = Regex("^(\\d{7,15})@s\\.whatsapp\\.net$", RegexOption.IGNORE_CASE).find(chatJid)
+            if (jidPhoneMatch != null) {
+                val digits = normalizePhoneDigits(jidPhoneMatch.groupValues[1])
+                if (digits.length >= 7) return "phone_$digits"
+            }
+        }
+        return canonicalSenderKey(rawSender)
+    }
+
     private fun canonicalSenderKey(raw: String): String {
         val cleaned = raw
             .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]"), " ")
@@ -1431,6 +1491,12 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             .trim()
         if (cleaned.matches(Regex("^[+0-9\\s\\-()]+$"))) {
             val digits = normalizePhoneDigits(cleaned)
+            if (digits.length >= 7) return "phone_$digits"
+        }
+        // Tangani format nomor + nama profil, misal "+62 812-3456-7890 (~Budi)"
+        val leadingPhone = Regex("^([+0-9][0-9\\s\\-]{7,20})\\s*\\([^)]+\\)$").find(cleaned)
+        if (leadingPhone != null) {
+            val digits = normalizePhoneDigits(leadingPhone.groupValues[1])
             if (digits.length >= 7) return "phone_$digits"
         }
         return cleaned.lowercase()

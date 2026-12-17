@@ -14,7 +14,8 @@ data class ContactRecord(
     val lastDefaultReplyMs: Long,
     val chatCount: Int,
     val welcomed: Boolean,
-    val manualPauseMs: Long
+    val manualPauseMs: Long,
+    val chatJid: String = ""
 )
 
 class ContactHistoryDb private constructor(context: Context) :
@@ -23,7 +24,7 @@ class ContactHistoryDb private constructor(context: Context) :
     companion object {
         private const val TAG = "ContactHistoryDb"
         private const val DB_NAME = "maoneauto_contacts.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE_CONTACTS = "contact_history"
         private const val PREF_MIGRATED_KEY = "flutter.contact_db_migrated_v1"
 
@@ -48,17 +49,28 @@ class ContactHistoryDb private constructor(context: Context) :
                 chat_count INTEGER NOT NULL DEFAULT 1,
                 welcomed INTEGER NOT NULL DEFAULT 0,
                 manual_pause_ms INTEGER NOT NULL DEFAULT 0,
-                updated_at INTEGER NOT NULL DEFAULT 0
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                chat_jid TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_contact_last_chat ON $TABLE_CONTACTS (last_chat_ms DESC)"
         )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_contact_jid ON $TABLE_CONTACTS (chat_jid)"
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        onCreate(db)
+        if (oldVersion < 2) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_CONTACTS ADD COLUMN chat_jid TEXT NOT NULL DEFAULT ''")
+            } catch (_: Exception) {}
+            try {
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_contact_jid ON $TABLE_CONTACTS (chat_jid)")
+            } catch (_: Exception) {}
+        }
     }
 
     @Synchronized
@@ -98,6 +110,7 @@ class ContactHistoryDb private constructor(context: Context) :
                             put("welcomed", welcomed)
                             put("manual_pause_ms", manualPause)
                             put("updated_at", now)
+                            put("chat_jid", "")
                         }
                         db.insertWithOnConflict(TABLE_CONTACTS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
                     }
@@ -114,10 +127,23 @@ class ContactHistoryDb private constructor(context: Context) :
     }
 
     @Synchronized
-    fun getContact(senderKey: String): ContactRecord? {
-        if (senderKey.isBlank()) return null
+    fun getContact(senderKey: String, chatJid: String = ""): ContactRecord? {
+        if (senderKey.isBlank() && chatJid.isBlank()) return null
         return try {
             val db = readableDatabase
+            val selection: String
+            val args: Array<String>
+            if (chatJid.isNotBlank() && senderKey.isNotBlank()) {
+                selection = "sender_key = ? OR chat_jid = ?"
+                args = arrayOf(senderKey, chatJid)
+            } else if (chatJid.isNotBlank()) {
+                selection = "chat_jid = ?"
+                args = arrayOf(chatJid)
+            } else {
+                selection = "sender_key = ?"
+                args = arrayOf(senderKey)
+            }
+
             db.query(
                 TABLE_CONTACTS,
                 arrayOf(
@@ -127,13 +153,15 @@ class ContactHistoryDb private constructor(context: Context) :
                     "last_default_reply_ms",
                     "chat_count",
                     "welcomed",
-                    "manual_pause_ms"
+                    "manual_pause_ms",
+                    "chat_jid"
                 ),
-                "sender_key = ?",
-                arrayOf(senderKey),
+                selection,
+                args,
                 null,
                 null,
-                null
+                "last_chat_ms DESC",
+                "1"
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
                     ContactRecord(
@@ -143,7 +171,8 @@ class ContactHistoryDb private constructor(context: Context) :
                         lastDefaultReplyMs = cursor.getLong(3),
                         chatCount = cursor.getInt(4),
                         welcomed = cursor.getInt(5) == 1,
-                        manualPauseMs = cursor.getLong(6)
+                        manualPauseMs = cursor.getLong(6),
+                        chatJid = cursor.getString(7) ?: ""
                     )
                 } else {
                     null
@@ -160,17 +189,23 @@ class ContactHistoryDb private constructor(context: Context) :
      * Mengembalikan record SEBELUM diperbarui agar logika 7 hari bisa mengecek riwayat sebelumnya dengan akurat.
      */
     @Synchronized
-    fun recordChatActivity(senderKey: String, displayName: String, nowMs: Long): ContactRecord? {
-        if (senderKey.isBlank()) return null
-        val prev = getContact(senderKey)
+    fun recordChatActivity(
+        senderKey: String,
+        displayName: String,
+        nowMs: Long,
+        chatJid: String = ""
+    ): ContactRecord? {
+        if (senderKey.isBlank() && chatJid.isBlank()) return null
+        val prev = getContact(senderKey, chatJid)
         try {
             val db = writableDatabase
+            val effectiveKey = prev?.senderKey ?: senderKey.ifBlank { "jid_$chatJid" }
             val safeName = displayName.trim().ifEmpty {
-                if (senderKey.startsWith("phone_")) "+${senderKey.removePrefix("phone_")}" else senderKey
+                if (effectiveKey.startsWith("phone_")) "+${effectiveKey.removePrefix("phone_")}" else effectiveKey
             }
             if (prev == null) {
                 val cv = ContentValues().apply {
-                    put("sender_key", senderKey)
+                    put("sender_key", effectiveKey)
                     put("display_name", safeName)
                     put("last_chat_ms", nowMs)
                     put("last_default_reply_ms", 0L)
@@ -178,6 +213,7 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("welcomed", 0)
                     put("manual_pause_ms", 0L)
                     put("updated_at", nowMs)
+                    put("chat_jid", chatJid)
                 }
                 db.insertWithOnConflict(TABLE_CONTACTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             } else {
@@ -186,8 +222,11 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("last_chat_ms", maxOf(prev.lastChatMs, nowMs))
                     put("chat_count", prev.chatCount + 1)
                     put("updated_at", nowMs)
+                    if (chatJid.isNotBlank() && prev.chatJid.isBlank()) {
+                        put("chat_jid", chatJid)
+                    }
                 }
-                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(senderKey))
+                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(prev.senderKey))
             }
         } catch (e: Exception) {
             Log.e(TAG, "recordChatActivity error: ${e.message}")
@@ -196,17 +235,18 @@ class ContactHistoryDb private constructor(context: Context) :
     }
 
     @Synchronized
-    fun markDefaultReplied(senderKey: String, displayName: String, nowMs: Long) {
-        if (senderKey.isBlank()) return
+    fun markDefaultReplied(senderKey: String, displayName: String, nowMs: Long, chatJid: String = "") {
+        if (senderKey.isBlank() && chatJid.isBlank()) return
         try {
             val db = writableDatabase
-            val prev = getContact(senderKey)
+            val prev = getContact(senderKey, chatJid)
+            val effectiveKey = prev?.senderKey ?: senderKey.ifBlank { "jid_$chatJid" }
             val safeName = displayName.trim().ifEmpty {
-                if (senderKey.startsWith("phone_")) "+${senderKey.removePrefix("phone_")}" else senderKey
+                if (effectiveKey.startsWith("phone_")) "+${effectiveKey.removePrefix("phone_")}" else effectiveKey
             }
             if (prev == null) {
                 val cv = ContentValues().apply {
-                    put("sender_key", senderKey)
+                    put("sender_key", effectiveKey)
                     put("display_name", safeName)
                     put("last_chat_ms", nowMs)
                     put("last_default_reply_ms", nowMs)
@@ -214,6 +254,7 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("welcomed", 0)
                     put("manual_pause_ms", 0L)
                     put("updated_at", nowMs)
+                    put("chat_jid", chatJid)
                 }
                 db.insertWithOnConflict(TABLE_CONTACTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             } else {
@@ -221,8 +262,11 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("last_chat_ms", maxOf(prev.lastChatMs, nowMs))
                     put("last_default_reply_ms", nowMs)
                     put("updated_at", nowMs)
+                    if (chatJid.isNotBlank() && prev.chatJid.isBlank()) {
+                        put("chat_jid", chatJid)
+                    }
                 }
-                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(senderKey))
+                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(prev.senderKey))
             }
         } catch (e: Exception) {
             Log.e(TAG, "markDefaultReplied error: ${e.message}")
@@ -230,17 +274,18 @@ class ContactHistoryDb private constructor(context: Context) :
     }
 
     @Synchronized
-    fun markWelcomed(senderKey: String, displayName: String, nowMs: Long) {
-        if (senderKey.isBlank()) return
+    fun markWelcomed(senderKey: String, displayName: String, nowMs: Long, chatJid: String = "") {
+        if (senderKey.isBlank() && chatJid.isBlank()) return
         try {
             val db = writableDatabase
-            val prev = getContact(senderKey)
+            val prev = getContact(senderKey, chatJid)
+            val effectiveKey = prev?.senderKey ?: senderKey.ifBlank { "jid_$chatJid" }
             val safeName = displayName.trim().ifEmpty {
-                if (senderKey.startsWith("phone_")) "+${senderKey.removePrefix("phone_")}" else senderKey
+                if (effectiveKey.startsWith("phone_")) "+${effectiveKey.removePrefix("phone_")}" else effectiveKey
             }
             if (prev == null) {
                 val cv = ContentValues().apply {
-                    put("sender_key", senderKey)
+                    put("sender_key", effectiveKey)
                     put("display_name", safeName)
                     put("last_chat_ms", nowMs)
                     put("last_default_reply_ms", 0L)
@@ -248,6 +293,7 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("welcomed", 1)
                     put("manual_pause_ms", 0L)
                     put("updated_at", nowMs)
+                    put("chat_jid", chatJid)
                 }
                 db.insertWithOnConflict(TABLE_CONTACTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             } else {
@@ -255,8 +301,11 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("last_chat_ms", maxOf(prev.lastChatMs, nowMs))
                     put("welcomed", 1)
                     put("updated_at", nowMs)
+                    if (chatJid.isNotBlank() && prev.chatJid.isBlank()) {
+                        put("chat_jid", chatJid)
+                    }
                 }
-                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(senderKey))
+                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(prev.senderKey))
             }
         } catch (e: Exception) {
             Log.e(TAG, "markWelcomed error: ${e.message}")
@@ -264,17 +313,18 @@ class ContactHistoryDb private constructor(context: Context) :
     }
 
     @Synchronized
-    fun markManualPause(senderKey: String, displayName: String, nowMs: Long) {
-        if (senderKey.isBlank()) return
+    fun markManualPause(senderKey: String, displayName: String, nowMs: Long, chatJid: String = "") {
+        if (senderKey.isBlank() && chatJid.isBlank()) return
         try {
             val db = writableDatabase
-            val prev = getContact(senderKey)
+            val prev = getContact(senderKey, chatJid)
+            val effectiveKey = prev?.senderKey ?: senderKey.ifBlank { "jid_$chatJid" }
             val safeName = displayName.trim().ifEmpty {
-                if (senderKey.startsWith("phone_")) "+${senderKey.removePrefix("phone_")}" else senderKey
+                if (effectiveKey.startsWith("phone_")) "+${effectiveKey.removePrefix("phone_")}" else effectiveKey
             }
             if (prev == null) {
                 val cv = ContentValues().apply {
-                    put("sender_key", senderKey)
+                    put("sender_key", effectiveKey)
                     put("display_name", safeName)
                     put("last_chat_ms", nowMs)
                     put("last_default_reply_ms", 0L)
@@ -282,6 +332,7 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("welcomed", 0)
                     put("manual_pause_ms", nowMs)
                     put("updated_at", nowMs)
+                    put("chat_jid", chatJid)
                 }
                 db.insertWithOnConflict(TABLE_CONTACTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             } else {
@@ -290,8 +341,11 @@ class ContactHistoryDb private constructor(context: Context) :
                     put("manual_pause_ms", nowMs)
                     put("chat_count", prev.chatCount + 1)
                     put("updated_at", nowMs)
+                    if (chatJid.isNotBlank() && prev.chatJid.isBlank()) {
+                        put("chat_jid", chatJid)
+                    }
                 }
-                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(senderKey))
+                db.update(TABLE_CONTACTS, cv, "sender_key = ?", arrayOf(prev.senderKey))
             }
         } catch (e: Exception) {
             Log.e(TAG, "markManualPause error: ${e.message}")
@@ -312,7 +366,8 @@ class ContactHistoryDb private constructor(context: Context) :
                     "last_default_reply_ms",
                     "chat_count",
                     "welcomed",
-                    "manual_pause_ms"
+                    "manual_pause_ms",
+                    "chat_jid"
                 ),
                 null,
                 null,
@@ -329,7 +384,8 @@ class ContactHistoryDb private constructor(context: Context) :
                             lastDefaultReplyMs = cursor.getLong(3),
                             chatCount = cursor.getInt(4),
                             welcomed = cursor.getInt(5) == 1,
-                            manualPauseMs = cursor.getLong(6)
+                            manualPauseMs = cursor.getLong(6),
+                            chatJid = cursor.getString(7) ?: ""
                         )
                     )
                 }
