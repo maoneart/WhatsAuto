@@ -98,7 +98,11 @@ class _WelcomeMessageScreenState extends State<WelcomeMessageScreen> {
             _buildMasterToggle(),
             const SizedBox(height: 16),
 
-            // 2. Info Aturan Sambutan
+            // 2. Pilihan Durasi Jeda Kirim Ulang (1 / 5 / 12 Bulan)
+            _buildCooldownSelector(),
+            const SizedBox(height: 16),
+
+            // 3. Info Aturan Sambutan
             _buildRuleInfoCard(),
             const SizedBox(height: 16),
 
@@ -189,7 +193,102 @@ class _WelcomeMessageScreenState extends State<WelcomeMessageScreen> {
     );
   }
 
+  String _cooldownLabel(int days) {
+    if (days >= 365) return '12 bulan';
+    if (days >= 150) return '5 bulan';
+    return '1 bulan';
+  }
+
+  Widget _buildCooldownSelector() {
+    const options = [
+      {'label': '1 Bulan', 'sub': '30 hari', 'days': 30},
+      {'label': '5 Bulan', 'sub': '150 hari', 'days': 150},
+      {'label': '12 Bulan', 'sub': '365 hari', 'days': 365},
+    ];
+    final currentDays = _settings.welcomeCooldownDays;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111B21),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.schedule_rounded, color: Color(0xFFEC4899), size: 17),
+              SizedBox(width: 8),
+              Text(
+                'Jeda Kirim Ulang (Anti Spam Kontak Sering WA)',
+                style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: options.map((opt) {
+              final days = opt['days'] as int;
+              final isSelected = (days == 30 && currentDays < 150) ||
+                  (days == 150 && currentDays >= 150 && currentDays < 365) ||
+                  (days == 365 && currentDays >= 365);
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: days == 365 ? 0 : 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      setState(() => _settings.welcomeCooldownDays = days);
+                      _saveSettings();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? const Color(0xFFEC4899).withOpacity(0.18)
+                            : const Color(0xFF16222A),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isSelected ? const Color(0xFFEC4899) : Colors.white12,
+                          width: isSelected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            opt['label'] as String,
+                            style: TextStyle(
+                              color: isSelected ? Colors.white : Colors.white70,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            opt['sub'] as String,
+                            style: TextStyle(
+                              color: isSelected ? const Color(0xFFEC4899) : Colors.white38,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildRuleInfoCard() {
+    final durasiText = _cooldownLabel(_settings.welcomeCooldownDays);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -197,15 +296,15 @@ class _WelcomeMessageScreenState extends State<WelcomeMessageScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFEC4899).withOpacity(0.2)),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, color: Color(0xFFEC4899), size: 18),
-          SizedBox(width: 10),
+          const Icon(Icons.info_outline, color: Color(0xFFEC4899), size: 18),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Pesan sambutan dikirim secara otomatis saat kontak atau nomor baru mengirim pesan ke WhatsApp Anda untuk pertama kalinya, atau setelah 7 hari tidak ada pesan dari kontak tersebut.',
-              style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
+              'Pesan sambutan hanya dikirim ke kontak baru pertama kali, atau setelah $durasiText penuh tidak ada chat sama sekali. Kontak yang sering WA (dicatat otomatis di database APK) tidak akan pernah menerima pesan sambutan lagi selama aktif dalam $durasiText terakhir.',
+              style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
             ),
           ),
         ],

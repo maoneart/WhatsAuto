@@ -71,6 +71,7 @@ class StorageService {
     // Sync AI, Welcome & Webhook settings to native SharedPreferences
     await prefs.setBool('welcome_message_enabled', settings.welcomeMessageEnabled);
     await prefs.setString('welcome_message', settings.welcomeMessage);
+    await prefs.setInt('welcome_cooldown_days', settings.welcomeCooldownDays);
     await prefs.setBool('ai_reply_enabled', settings.aiReplyEnabled);
     await prefs.setBool('ai_reply_personal', settings.aiReplyPersonal);
     await prefs.setBool('ai_reply_group', settings.aiReplyGroup);

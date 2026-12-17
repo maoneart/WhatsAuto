@@ -589,6 +589,18 @@ class AutoReplyEngine {
       return renderMenu('parent');
     }
 
+    // D2. Pesan Selamat Datang (Welcome Message) — jeda dinamis 1/5/12 bulan konsisten dengan service Android
+    if (settings.welcomeMessageEnabled && settings.welcomeMessage.trim().isNotEmpty()) {
+      final cooldownDays = settings.welcomeCooldownDays > 0 ? settings.welcomeCooldownDays : 30;
+      final prevWelcomed = _defaultRepliedTime[senderKey];
+      final isFirstWelcome = prevChat == null && prevWelcomed == null;
+      final isInactiveCooldown = prevChat != null && now.difference(prevChat).inDays >= cooldownDays;
+      if (isFirstWelcome || isInactiveCooldown) {
+        _defaultRepliedTime[senderKey] = now;
+        return applyTags(settings.welcomeMessage, senderId: senderId, incomingMessage: cleanMsg);
+      }
+    }
+
     // E. Fallback AI Pintar: Jika Balasan AI aktif untuk konteks ini (Japri/Grup), alihkan otomatis ke AI!
     final effectiveIsGroup = isGroup || senderId.contains('@') || (senderId.contains(':') && !senderId.startsWith('+'));
     final canAiReply = settings.aiReplyEnabled && (effectiveIsGroup ? settings.aiReplyGroup : settings.aiReplyPersonal);
@@ -596,18 +608,7 @@ class AutoReplyEngine {
       return '🤖 [Balasan otomatis oleh AI]';
     }
 
-    // F. Pesan santai / umum di luar menu (Non-AI) — aturan 7 hari konsisten dengan service Android
-    if (settings.onlyReplyKeywords) {
-      // Diam / jangan balas apapun jika bukan kata kunci terdaftar!
-      return '';
-    }
-    final prevDefault = _defaultRepliedTime[senderKey];
-    final isFirstDefault = prevChat == null && prevDefault == null;
-    final isInactiveSevenDays = prevChat != null && now.difference(prevChat).inDays >= 7;
-    if (isFirstDefault || isInactiveSevenDays) {
-      _defaultRepliedTime[senderKey] = now;
-      return applyTags(settings.defaultReply, senderId: senderId, incomingMessage: cleanMsg);
-    }
+    // Pesan biasa di luar kata kunci/menu/sambutan/AI tidak dibalas
     return '';
   }
 

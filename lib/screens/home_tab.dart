@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../services/storage_service.dart';
 import '../theme/ios_theme.dart';
-import '../widgets/glassmorphism_modal.dart';
 import 'ai_reply_screen.dart';
 import 'diagnostic_log_screen.dart';
 import 'keyword_reply_list_screen.dart';
@@ -46,25 +45,6 @@ class _HomeTabState extends State<HomeTab> {
     });
     await StorageService.saveSettings(widget.settings);
     widget.onSettingsChanged();
-  }
-
-  void _editDefaultReply() async {
-    final result = await GlassmorphismModal.showInputModal(
-      context: context,
-      title: 'Edit Balasan Default',
-      subtitle: 'Pesan ini dikirim jika chat masuk di luar kata kunci terdaftar.',
-      initialValue: widget.settings.defaultReply,
-      hintText: 'Tulis pesan balasan default...',
-      icon: Icons.edit_note_rounded,
-    );
-
-    if (result != null && result.isNotEmpty) {
-      setState(() {
-        widget.settings.defaultReply = result;
-      });
-      await StorageService.saveSettings(widget.settings);
-      widget.onSettingsChanged();
-    }
   }
 
   void _openSettings() {
@@ -217,98 +197,7 @@ class _HomeTabState extends State<HomeTab> {
             ],
           ),
 
-          // 2. Balasan Default
-          const IosSectionHeader('Balasan Default', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
-          IosGroupedCard(
-            dividerIndent: 16,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: p.bubbleBg,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        widget.settings.defaultReply,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: p.textPrimary,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _editDefaultReply,
-                        icon: const Icon(Icons.edit_rounded, size: 15),
-                        label: const Text(
-                          'Ubah Pesan',
-                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                        ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: IosPalette.accent,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Balas Pesan Default',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w500,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            !widget.settings.onlyReplyKeywords
-                                ? 'Aktif — Kirim 1x saat chat baru / jeda 7 hari'
-                                : 'Nonaktif — Hanya membalas kata kunci & menu',
-                            style: TextStyle(fontSize: 12, color: p.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    CupertinoSwitch(
-                      value: !widget.settings.onlyReplyKeywords,
-                      activeTrackColor: IosPalette.accent,
-                      onChanged: (val) async {
-                        setState(() {
-                          widget.settings.onlyReplyKeywords = !val;
-                        });
-                        await StorageService.saveSettings(widget.settings);
-                        widget.onSettingsChanged();
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // 3. Akses Cepat (Grid 2x2 Minimalis)
+          // 2. Akses Cepat (Grid 2x2 Minimalis)
           const IosSectionHeader('Modul Utama', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
           GridView.count(
             crossAxisCount: 2,

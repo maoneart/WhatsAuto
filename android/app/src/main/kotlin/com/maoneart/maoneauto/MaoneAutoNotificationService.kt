@@ -855,8 +855,6 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         val normalizedMsg = cleanMsg.replace(Regex("[?!.\\n]"), "").trim().lowercase()
         val compactMsg = cleanMsg.replace(Regex("[ ?!.\\n]"), "").trim().lowercase()
         val paddedMsg = " $normalizedMsg "
-        val defaultReply = prefs.getString("flutter.default_reply", "Halo! Terima kasih telah menghubungi kami.") ?: "Halo!"
-        val onlyKeywords = prefs.getBoolean("flutter.only_reply_keywords", true)
 
         val isAiReplyEnabled = prefs.getBoolean("flutter.ai_reply_enabled", false)
         val aiReplyPersonal = prefs.getBoolean("flutter.ai_reply_personal", true)
@@ -872,13 +870,19 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             ?: prefs.getString("flutter.session_project_$sender", "default_main") ?: "default_main"
 
         val nowMs = System.currentTimeMillis()
-        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+        val welcomeCooldownDays = try {
+            prefs.getInt("flutter.welcome_cooldown_days", 30)
+        } catch (_: Exception) {
+            try { prefs.getLong("flutter.welcome_cooldown_days", 30L).toInt() } catch (_: Exception) { 30 }
+        }.coerceAtLeast(1)
+        val welcomeCooldownMs = welcomeCooldownDays.toLong() * 24L * 60L * 60L * 1000L
         val db = if (!isTestSimulation) getDb() else null
         val dbRecord = prevContactRecord ?: db?.getContact(senderKey, chatJid)
         val lastChatKey = "flutter.last_chat_ms_$senderKey"
         val legacyLastChatMs = if (senderKey != sender) prefs.getLong("flutter.last_chat_ms_$sender", 0L) else 0L
         val prevChatMs = maxOf(
             dbRecord?.lastChatMs ?: 0L,
+            dbRecord?.lastDefaultReplyMs ?: 0L,
             priorThreadActivityMs,
             prefs.getLong(lastChatKey, 0L),
             legacyLastChatMs
@@ -1319,19 +1323,20 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return renderMenu(defaultMainNodes, "parent")
             }
 
-            // D. Pesan Sambutan untuk kontak baru pertama kali atau setelah 7 hari tidak ada pesan (Welcome Message)
+            // D. Pesan Sambutan untuk kontak baru pertama kali atau setelah jeda sesuai pengaturan (1/5/12 bulan)
             val isWelcomeEnabled = prefs.getBoolean("flutter.welcome_message_enabled", false)
             val welcomeText = prefs.getString("flutter.welcome_message", "") ?: ""
             if (isWelcomeEnabled && welcomeText.isNotBlank()) {
                 val isFirstTime = prevChatMs == 0L && !wasWelcomed
-                val isInactiveSevenDays = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
-                if (isFirstTime || isInactiveSevenDays) {
+                val isInactiveCooldown = prevChatMs > 0L && (nowMs - prevChatMs) >= welcomeCooldownMs
+                if (isFirstTime || isInactiveCooldown) {
                     if (!isTestSimulation) {
                         prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
                         db?.markWelcomed(senderKey, sender, nowMs, chatJid)
                     }
                     return formatTags(welcomeText, sender, cleanMsg)
                 }
+                ServiceLogManager.log("🔕 Pesan sambutan dilewati untuk '$sender' (DB key='$senderKey', aktif dalam $welcomeCooldownDays hari terakhir)")
             }
 
             // E. Balasan AI untuk pesan biasa di luar menu (jika Master Switch Balasan AI diaktifkan & sesuai cakupan Japri/Grup)
@@ -1342,28 +1347,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 }
             }
 
-            // F. Pesan biasa di luar menu -> Balas dengan balasan default (1x per kontak baru atau setelah 7 hari tidak ada chat)
-            if (onlyKeywords) {
-                return null
-            }
-            val defaultLastKey = "flutter.default_replied_ms_$senderKey"
-            val legacyDefaultMs = if (senderKey != sender) prefs.getLong("flutter.default_replied_ms_$sender", 0L) else 0L
-            val prevDefaultMs = maxOf(
-                dbRecord?.lastDefaultReplyMs ?: 0L,
-                prefs.getLong(defaultLastKey, 0L),
-                legacyDefaultMs
-            )
-            val lastKnownActivityMs = maxOf(prevChatMs, prevDefaultMs)
-            val isFirstDefault = lastKnownActivityMs == 0L
-            val isInactiveSevenDaysDefault = lastKnownActivityMs > 0L && (nowMs - lastKnownActivityMs) >= sevenDaysMs
-            if (isFirstDefault || isInactiveSevenDaysDefault) {
-                if (!isTestSimulation) {
-                    prefs.edit().putLong(defaultLastKey, nowMs).apply()
-                    db?.markDefaultReplied(senderKey, sender, nowMs, chatJid)
-                }
-                return formatTags(defaultReply, sender, cleanMsg)
-            }
-            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (DB key='$senderKey', aktif dalam 7 hari terakhir)")
+            // Pesan biasa di luar kata kunci/menu/sambutan/AI tidak dibalas (Balasan Default telah dihapus)
             return null
         } catch (e: Exception) {
             Log.e(TAG, "Error in computeReply: ${e.message}")

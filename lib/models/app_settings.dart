@@ -5,6 +5,7 @@ class AppSettings {
   bool enableGroups;
   bool welcomeMessageEnabled;
   String welcomeMessage;
+  int welcomeCooldownDays; // 30 (1 bulan), 150 (5 bulan), 365 (12 bulan)
   bool aiReplyEnabled;
   bool aiReplyPersonal;
   bool aiReplyGroup;
@@ -39,6 +40,7 @@ class AppSettings {
     this.enableGroups = false,
     this.welcomeMessageEnabled = false,
     this.welcomeMessage = 'Selamat datang! Ada yang bisa kami bantu?',
+    this.welcomeCooldownDays = 30,
     this.aiReplyEnabled = false,
     this.aiReplyPersonal = true,
     this.aiReplyGroup = false,
@@ -83,6 +85,7 @@ class AppSettings {
     'enableGroups': enableGroups,
     'welcomeMessageEnabled': welcomeMessageEnabled,
     'welcomeMessage': welcomeMessage,
+    'welcomeCooldownDays': welcomeCooldownDays,
     'aiReplyEnabled': aiReplyEnabled,
     'aiReplyPersonal': aiReplyPersonal,
     'aiReplyGroup': aiReplyGroup,
@@ -118,6 +121,7 @@ class AppSettings {
     enableGroups: json['enableGroups'] ?? false,
     welcomeMessageEnabled: json['welcomeMessageEnabled'] ?? false,
     welcomeMessage: json['welcomeMessage'] ?? 'Selamat datang! Ada yang bisa kami bantu?',
+    welcomeCooldownDays: json['welcomeCooldownDays'] ?? 30,
     aiReplyEnabled: json['aiReplyEnabled'] ?? false,
     aiReplyPersonal: json['aiReplyPersonal'] ?? true,
     aiReplyGroup: json['aiReplyGroup'] ?? false,

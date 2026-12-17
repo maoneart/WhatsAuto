@@ -152,7 +152,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               final ok = await GlassmorphismModal.showConfirmModal(
                                 context: ctx,
                                 title: 'Reset Semua Cooldown?',
-                                message: 'Semua catatan 7 hari kontak akan dihapus sehingga balasan default dapat terkirim ulang.',
+                                message: 'Semua catatan riwayat kontak di database APK akan dihapus sehingga pesan sambutan dapat terkirim ulang.',
                                 confirmText: 'Reset Semua',
                                 confirmColor: IosPalette.iosRed,
                                 icon: Icons.delete_sweep_rounded,
@@ -174,7 +174,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: items.isEmpty
                         ? Center(
                             child: Text(
-                              'Belum ada kontak yang tercatat dalam riwayat 7 hari.',
+                              'Belum ada kontak yang tercatat dalam database riwayat chat.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: p.textSecondary, fontSize: 13.5),
                             ),
@@ -190,10 +190,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               final chatCount = (item['chatCount'] as num?)?.toInt() ?? 1;
                               final lastMs = (item['lastChatMs'] as num?)?.toInt() ?? 0;
                               final dt = DateTime.fromMillisecondsSinceEpoch(lastMs);
+                              final cooldownDays = widget.settings.welcomeCooldownDays > 0
+                                  ? widget.settings.welcomeCooldownDays
+                                  : 30;
                               final daysAgo = DateTime.now().difference(dt).inDays;
-                              final statusText = daysAgo >= 7
-                                  ? 'Lewat 7 hari (siap disapa lagi)'
-                                  : 'Aktif jeda (${7 - daysAgo} hari tersisa)';
+                              final remaining = cooldownDays - daysAgo;
+                              final statusText = daysAgo >= cooldownDays
+                                  ? 'Lewat $cooldownDays hari (siap disapa lagi)'
+                                  : 'Aktif jeda ($remaining hari tersisa)';
                               final dateStr =
                                   '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
                               final titleText = displayName.isNotEmpty
@@ -297,6 +301,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ..enableGroups = reloaded.enableGroups
           ..welcomeMessageEnabled = reloaded.welcomeMessageEnabled
           ..welcomeMessage = reloaded.welcomeMessage
+          ..welcomeCooldownDays = reloaded.welcomeCooldownDays
           ..aiReplyEnabled = reloaded.aiReplyEnabled
           ..aiReplyPersonal = reloaded.aiReplyPersonal
           ..aiReplyGroup = reloaded.aiReplyGroup
@@ -550,8 +555,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               IosListRow(
                 icon: Icons.history_toggle_off_rounded,
                 iconColor: IosPalette.iosBlue,
-                title: 'Riwayat Kontak & Reset 7 Hari',
-                subtitle: 'Lihat kontak tercatat & reset cooldown sapaan',
+                title: 'Riwayat Kontak & Reset Jeda',
+                subtitle: 'Database kontak sering WA (${widget.settings.welcomeCooldownDays >= 365 ? "12 Bulan" : widget.settings.welcomeCooldownDays >= 150 ? "5 Bulan" : "1 Bulan"})',
                 onTap: _openCooldownHistorySheet,
               ),
             ],

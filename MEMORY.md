@@ -880,6 +880,10 @@
 - `ContactHistoryDb.kt` (DB v2): Menambahkan kolom `chat_jid` dan pencarian ganda (`sender_key = ? OR chat_jid = ?`) sehingga perubahan format nama/nomor di notifikasi WhatsApp tidak lagi dianggap kontak baru.
 - `MaoneAutoNotificationService.kt`: Menambahkan filter `FLAG_GROUP_SUMMARY`, ekstraksi `notification.shortcutId`/`sbn.tag` (ekstrak nomor langsung dari JID `628xxx@s.whatsapp.net`), normalisasi format `"+62 ... (~Nama)"`, serta deteksi pesan pemilik sebelumnya di `MessagingStyle.messages` agar obrolan aktif tidak pernah mendapat balasan default.
 
+### 🧹 Hapus Balasan Default & Jeda Pesan Selamat Datang 1 / 5 / 12 Bulan (v1.0.65+66 - 17 Desember 2026)
+- **Keputusan**: Menghapus fitur Balasan Default dari Home (`home_tab.dart`), engine background (`MaoneAutoNotificationService.kt`), dan simulator (`auto_reply_engine.dart`) karena sudah digantikan oleh **Pesan Selamat Datang (Welcome Message)**.
+- **Jeda Dinamis Anti-Spam**: Menambahkan `welcomeCooldownDays` (default `30` hari / 1 bulan) di `AppSettings` & `StorageService`, serta pilihan **1 Bulan (30 hari)**, **5 Bulan (150 hari)**, dan **12 Bulan (365 hari)** di `welcome_message_screen.dart` dan sinkronisasi status cooldown di `settings_screen.dart`. Kontak yang aktif chat dalam rentang durasi tersebut di SQLite DB tidak akan pernah menerima pesan sambutan lagi.
+
 ---
 
 ## 📋 Active Tasks / Next Steps
