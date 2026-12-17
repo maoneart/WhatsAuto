@@ -593,8 +593,8 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 cleanSender = cleanSender.substring(cleanSender.lastIndexOf(':') + 1).trim()
             }
 
-            val isPhone = cleanSender.matches(Regex("^[+0-9\\s\\-()]+$"))
-            val displayName = if (isPhone || cleanSender.isEmpty()) "Kak" else cleanSender
+            // Pakai nama kontak / nama profil WA / nomor HP apa adanya (fallback "Kak" hanya jika benar-benar kosong)
+            val displayName = if (cleanSender.isEmpty()) "Kak" else cleanSender
 
             val senderParts = displayName.split(Regex("\\s+")).filter { it.isNotEmpty() }
             val firstName = senderParts.firstOrNull() ?: displayName
