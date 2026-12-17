@@ -760,6 +760,13 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                         }
                         rows = parsed
                     }
+                } else {
+                    val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                    if (conn.responseCode == 401) {
+                        ServiceLogManager.log("⚠️ Token Google expired (401) — fallback ke CSV publik; buka MaoneAuto untuk refresh login")
+                    } else {
+                        Log.w(TAG, "Sheets API v4 HTTP ${conn.responseCode}: $errBody")
+                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Sheets API v4 fallback to public CSV: ${e.message}")
@@ -795,7 +802,18 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             val target = if (reverseMatch) cLower else searchVal
             val query = if (reverseMatch) searchVal else cLower
             return when (matchType) {
-                "pattern" -> target.contains(query) || query.contains(target)
+                "pattern" -> {
+                    if (query.contains("*")) {
+                        val esc = query.split("*").joinToString(".*") { Regex.escape(it) }
+                        try {
+                            Regex("^$esc$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).matches(target)
+                        } catch (_: Exception) {
+                            target.contains(query)
+                        }
+                    } else {
+                        target.contains(query) || query.contains(target)
+                    }
+                }
                 "similarity" -> {
                     if (target == query) true
                     else {
@@ -1162,7 +1180,16 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             // =========================================================================
             val lowerCleanMsg = cleanMsg.lowercase()
             val sessionRulePathKey = "flutter.session_rule_path_$senderKey"
-            val activeRulePath = prefs.getString(sessionRulePathKey, "") ?: ""
+            val sessionRuleTsKey = "flutter.session_rule_ts_$senderKey"
+            val rawActiveRulePath = prefs.getString(sessionRulePathKey, "") ?: ""
+            val sessionRuleTs = prefs.getLong(sessionRuleTsKey, 0L)
+            val branchTimeoutMs = 30L * 60L * 1000L // Auto-reset sesi cabang setelah 30 menit tidak aktif
+            val activeRulePath = if (rawActiveRulePath.isNotBlank() && sessionRuleTs > 0L && (nowMs - sessionRuleTs) > branchTimeoutMs) {
+                prefs.edit().remove(sessionRulePathKey).remove(sessionRuleTsKey).apply()
+                ""
+            } else {
+                rawActiveRulePath
+            }
             val keywordJsonStr = prefs.getString("flutter.keyword_replies_cache", null)
 
             fun resolveRuleMatchType(rule: JSONObject): String {
@@ -1419,10 +1446,13 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     val jumpPath = rule.optString("jumpToRulePath", "").trim()
                     if (jumpPath.isNotEmpty()) {
                         ed.putString(sessionRulePathKey, jumpPath)
+                        ed.putLong(sessionRuleTsKey, nowMs)
                     } else if (hasSub) {
                         ed.putString(sessionRulePathKey, newRulePath)
+                        ed.putLong(sessionRuleTsKey, nowMs)
                     } else {
                         ed.remove(sessionRulePathKey)
+                        ed.remove(sessionRuleTsKey)
                     }
                     if (cooldownMins > 0 && ruleId.isNotEmpty() && !isTestSimulation) {
                         ed.putLong("flutter.rule_cooldown_${ruleId}_$senderKey", nowMs)
@@ -1782,6 +1812,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 val isFirstTime = prevChatMs == 0L && !wasWelcomed
                 val isInactiveCooldown = prevChatMs > 0L && (nowMs - prevChatMs) >= welcomeCooldownMs
                 if (isFirstTime || isInactiveCooldown) {
+                    lastMatchedRuleTrigger = "Pesan Sambutan"
                     if (!isTestSimulation) {
                         prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
                         db?.markWelcomed(senderKey, sender, nowMs, chatJid)
@@ -1795,6 +1826,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             if (canAiReply) {
                 val aiRep = queryAi(sender, cleanMsg, prefs)
                 if (!aiRep.isNullOrBlank()) {
+                    lastMatchedRuleTrigger = "AI Otomatis"
                     return formatTags(aiRep, sender, cleanMsg)
                 }
             }

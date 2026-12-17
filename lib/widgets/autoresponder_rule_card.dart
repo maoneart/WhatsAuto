@@ -22,6 +22,7 @@ class AutoResponderRuleCard extends StatelessWidget {
   final VoidCallback onOpenSubRules;
   final ValueChanged<bool> onToggle;
   final VoidCallback? onLongPress;
+  final VoidCallback? onQuickTest;
   final Widget? dragHandle;
   final bool isDark;
 
@@ -32,6 +33,7 @@ class AutoResponderRuleCard extends StatelessWidget {
     required this.onOpenSubRules,
     required this.onToggle,
     this.onLongPress,
+    this.onQuickTest,
     this.dragHandle,
     this.isDark = true,
   });
@@ -272,8 +274,19 @@ class AutoResponderRuleCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (dragHandle != null) ...[
+                    if (onQuickTest != null) ...[
                       const SizedBox(width: 4),
+                      InkWell(
+                        onTap: onQuickTest,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Padding(
+                          padding: const EdgeInsets.all(5),
+                          child: Icon(Icons.send_rounded, size: 17, color: iconColor),
+                        ),
+                      ),
+                    ],
+                    if (dragHandle != null) ...[
+                      const SizedBox(width: 2),
                       dragHandle!,
                     ],
                     const SizedBox(width: 4),

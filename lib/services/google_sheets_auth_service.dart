@@ -158,4 +158,126 @@ class GoogleSheetsAuthService {
         .where((t) => t.isNotEmpty)
         .toList();
   }
+
+  static int _colToIdx(String col) {
+    final clean = col.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z]'), '');
+    if (clean.isEmpty) return 0;
+    int idx = 0;
+    for (int i = 0; i < clean.length; i++) {
+      idx = idx * 26 + (clean.codeUnitAt(i) - 64);
+    }
+    return idx > 0 ? idx - 1 : 0;
+  }
+
+  static List<List<String>> _parseCsv(String csv) {
+    final rows = <List<String>>[];
+    final row = <String>[];
+    final cell = StringBuffer();
+    bool inQ = false;
+    for (int i = 0; i < csv.length; i++) {
+      final c = csv[i];
+      if (inQ) {
+        if (c == '"') {
+          if (i + 1 < csv.length && csv[i + 1] == '"') {
+            cell.write('"');
+            i++;
+          } else {
+            inQ = false;
+          }
+        } else {
+          cell.write(c);
+        }
+      } else if (c == '"') {
+        inQ = true;
+      } else if (c == ',') {
+        row.add(cell.toString());
+        cell.clear();
+      } else if (c == '\n' || c == '\r') {
+        if (c == '\r' && i + 1 < csv.length && csv[i + 1] == '\n') i++;
+        row.add(cell.toString());
+        cell.clear();
+        if (row.any((e) => e.isNotEmpty)) rows.add(List<String>.from(row));
+        row.clear();
+      } else {
+        cell.write(c);
+      }
+    }
+    if (cell.isNotEmpty || row.isNotEmpty) {
+      row.add(cell.toString());
+      if (row.any((e) => e.isNotEmpty)) rows.add(List<String>.from(row));
+    }
+    return rows;
+  }
+
+  static Future<String> testSheetLookup({
+    required String rawSpreadsheetId,
+    required String sheetName,
+    required String matchCol,
+    required String replyCol,
+    required String sampleQuery,
+    required String matchType,
+    required bool reverseMatch,
+    required String template,
+  }) async {
+    final sheetId = extractSpreadsheetId(rawSpreadsheetId);
+    if (sheetId.isEmpty) return '⚠️ ID Spreadsheet masih kosong.';
+
+    List<List<String>>? rows;
+    String sourceLabel = '';
+
+    final token = await _getFreshAccessToken();
+    if (token != null && token.isNotEmpty) {
+      try {
+        final range = sheetName.trim().isNotEmpty ? '${Uri.encodeComponent(sheetName.trim())}!A:Z' : 'A:Z';
+        final uri = Uri.parse('https://sheets.googleapis.com/v4/spreadsheets/$sheetId/values/$range');
+        final resp = await http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 10));
+        if (resp.statusCode == 200) {
+          final map = json.decode(resp.body) as Map<String, dynamic>;
+          final vals = (map['values'] as List<dynamic>? ?? []);
+          rows = vals.whereType<List>().map((r) => r.map((e) => e.toString()).toList()).toList();
+          sourceLabel = 'Google Sheets API (Akun Google)';
+        }
+      } catch (_) {}
+    }
+
+    if (rows == null) {
+      final sheetParam = sheetName.trim().isNotEmpty ? '&sheet=${Uri.encodeComponent(sheetName.trim())}' : '';
+      final uri = Uri.parse('https://docs.google.com/spreadsheets/d/$sheetId/gviz/tq?tqx=out:csv$sheetParam');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) {
+        return '❌ Gagal membaca Spreadsheet (HTTP ${resp.statusCode}). Pastikan sudah login Google atau bagikan file sebagai "Siapa saja yang memiliki link → Pelihat".';
+      }
+      rows = _parseCsv(resp.body);
+      sourceLabel = 'GViz CSV Publik';
+    }
+
+    if (rows.isEmpty) return '⚠️ Spreadsheet terbaca ($sourceLabel), tetapi kosong (0 baris).';
+
+    final mIdx = _colToIdx(matchCol);
+    final rIdx = _colToIdx(replyCol);
+    final qLower = sampleQuery.trim().toLowerCase();
+
+    for (int i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      if (mIdx >= row.length) continue;
+      final cLower = row[mIdx].trim().toLowerCase();
+      if (cLower.isEmpty) continue;
+      final target = reverseMatch ? cLower : qLower;
+      final query = reverseMatch ? qLower : cLower;
+      bool matched = false;
+      if (matchType == 'pattern') {
+        matched = target.contains(query) || query.contains(target);
+      } else {
+        matched = target == query;
+      }
+      if (matched) {
+        final replyCell = rIdx < row.length ? row[rIdx].trim() : '';
+        final out = (template.trim().isEmpty ? '%sheet_result%' : template)
+            .replaceAll(RegExp(r'%sheet_result%', caseSensitive: false), replyCell);
+        return '✅ Cocok di Baris ${i + 1} ($sourceLabel, ${rows.length} baris total):\n\n$out';
+      }
+    }
+
+    return 'ℹ️ Spreadsheet terbaca sukses ($sourceLabel, ${rows.length} baris), tetapi tidak ada baris di Kolom ${matchCol.toUpperCase()} yang cocok dengan "$sampleQuery".';
+  }
 }

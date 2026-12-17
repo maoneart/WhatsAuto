@@ -943,6 +943,11 @@
 - **Statistik & Riwayat Balasan Permanen di SQLite DB v3** (`ContactHistoryDb.kt`, `MainActivity.kt`, `diagnostic_log_screen.dart`): Tabel `reply_logs` menyimpan hingga 500 balasan terakhir secara permanen + halaman Statistik (Hari Ini, 7 Hari, Total, Kontak DB, Top 5 Aturan Terpopuler) & Live Monitor.
 - **Ekspor & Impor CSV + Pohon Aturan JSON Lengkap** (`home_tab.dart`): Mendukung Impor/Ekspor CSV maupun JSON pohon cabang penuh.
 
+### 🛡️ Polishing & Tambal Bug v1.3.1+81 (17 Desember 2026)
+- `MaoneAutoNotificationService.kt`: Auto-reset sesi cabang (`session_rule_path`) otomatis setelah 30 menit tidak aktif agar obrolan baru tidak nyangkut di sub-menu lama; label statistik akurat (`Pesan Sambutan` / `AI Otomatis`); wildcard `*` penuh untuk pencocokan pola Google Sheets; log peringatan jelas saat token Google OAuth expired (HTTP 401).
+- `add_edit_keyword_reply_screen.dart` & `google_sheets_auth_service.dart`: Tombol format WhatsApp cepat **`B`** (`*tebal*`) & **`I`** (`_miring_`) di toolbar editor, serta tombol **Uji Pencarian Google Sheet** real-time langsung dari editor.
+- `autoresponder_rule_card.dart`, `home_tab.dart`, `test_reply_simulator_screen.dart`: Tombol **Uji Cepat (`➤`)** di tiap kartu Beranda yang langsung membuka Simulator dan mengirim pemicu aturan otomatis.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

@@ -448,6 +448,64 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     });
   }
 
+  void _wrapSelection(String marker, String placeholder) {
+    final TextEditingController ctrl = (_replySource == 'chatgpt' || _replySource == 'gemini')
+        ? _aiPromptController
+        : _replyControllers[_activeReplyIndex.clamp(0, _replyControllers.length - 1)];
+    final text = ctrl.text;
+    final sel = ctrl.selection;
+    if (sel.start >= 0 && sel.end > sel.start) {
+      final selectedText = text.substring(sel.start, sel.end);
+      final wrapped = '$marker$selectedText$marker';
+      ctrl.value = TextEditingValue(
+        text: text.replaceRange(sel.start, sel.end, wrapped),
+        selection: TextSelection.collapsed(offset: sel.start + wrapped.length),
+      );
+    } else {
+      final sample = '$marker$placeholder$marker';
+      final pos = sel.start >= 0 ? sel.start : text.length;
+      ctrl.value = TextEditingValue(
+        text: text.replaceRange(pos, pos, sample),
+        selection: TextSelection.collapsed(offset: pos + sample.length),
+      );
+    }
+    setState(() {});
+  }
+
+  Future<void> _testGoogleSheetNow() async {
+    final sample = await GlassmorphismModal.showInputModal(
+      context: context,
+      title: 'Uji Pencarian Google Sheet',
+      subtitle: 'Ketik contoh pesan masuk untuk menguji pencocokan di Spreadsheet ini.',
+      initialValue: '',
+      hintText: 'Contoh: harga / 2401 / halo',
+      confirmText: 'Uji Sekarang',
+      icon: Icons.table_chart_rounded,
+    );
+    if (sample == null || sample.trim().isEmpty) return;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Menguji koneksi & pencarian Google Sheet...'), duration: Duration(seconds: 2)),
+    );
+    final res = await GoogleSheetsAuthService.testSheetLookup(
+      rawSpreadsheetId: _sheetIdController.text.trim(),
+      sheetName: _sheetNameController.text.trim(),
+      matchCol: _sheetMatchColController.text.trim().isEmpty ? 'A' : _sheetMatchColController.text.trim(),
+      replyCol: _sheetReplyColController.text.trim().isEmpty ? 'B' : _sheetReplyColController.text.trim(),
+      sampleQuery: sample.trim(),
+      matchType: _sheetMatchType,
+      reverseMatch: _sheetReverseMatch,
+      template: _sheetTemplateController.text.trim(),
+    );
+    if (!mounted) return;
+    await GlassmorphismModal.showAlertModal(
+      context: context,
+      title: 'Hasil Uji Google Sheet',
+      message: res,
+      icon: Icons.fact_check_outlined,
+    );
+  }
+
   void _insertTag(String tag) {
     final TextEditingController ctrl = (_replySource == 'chatgpt' || _replySource == 'gemini')
         ? _aiPromptController
@@ -2022,6 +2080,23 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: OutlinedButton.icon(
+                      onPressed: _testGoogleSheetNow,
+                      icon: const Icon(Icons.play_arrow_rounded, color: AutoResponderPalette.accentGreen),
+                      label: const Text(
+                        'Uji Pencarian Google Sheet',
+                        style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: borderColor),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                    ),
+                  ),
                 ] else if (_replySource != 'text')
                   Container(
                     width: double.infinity,
@@ -2152,6 +2227,38 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => _wrapSelection('*', 'tebal'),
+                        borderRadius: BorderRadius.circular(8),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                          child: Text(
+                            'B',
+                            style: TextStyle(
+                              color: AutoResponderPalette.accentGreen,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => _wrapSelection('_', 'miring'),
+                        borderRadius: BorderRadius.circular(8),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                          child: Text(
+                            'I',
+                            style: TextStyle(
+                              color: AutoResponderPalette.accentGreen,
+                              fontWeight: FontWeight.w700,
+                              fontStyle: FontStyle.italic,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ),

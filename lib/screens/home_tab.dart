@@ -141,6 +141,18 @@ class _HomeTabState extends State<HomeTab> {
     await _persistRules();
   }
 
+  void _quickTestRule(KeywordReply rule) {
+    final raw = rule.incomingKeywords.trim();
+    final sample = (rule.matchType == 'all' || raw == '*' || raw.isEmpty)
+        ? 'halo'
+        : raw.split(RegExp(r'[,;\n]')).first.replaceAll('*', '').trim();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TestReplySimulatorScreen(initialMessage: sample.isEmpty ? 'halo' : sample),
+      ),
+    );
+  }
+
   Future<void> _confirmDeleteRule(int index) async {
     final rule = _rules[index];
     final ok = await GlassmorphismModal.showConfirmModal(
@@ -458,6 +470,7 @@ class _HomeTabState extends State<HomeTab> {
                                       await _persistRules();
                                     },
                                     onLongPress: () => _confirmDeleteRule(i),
+                                    onQuickTest: () => _quickTestRule(r),
                                     dragHandle: ReorderableDragStartListener(
                                       index: i,
                                       child: Padding(
@@ -514,6 +527,7 @@ class _HomeTabState extends State<HomeTab> {
             await _persistRules();
           },
           onLongPress: () => _confirmDeleteRule(realIdx),
+          onQuickTest: () => _quickTestRule(_rules[realIdx]),
         );
       },
     );

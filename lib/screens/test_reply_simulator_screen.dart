@@ -6,7 +6,9 @@ import '../services/auto_reply_engine.dart';
 import '../theme/ios_theme.dart';
 
 class TestReplySimulatorScreen extends StatefulWidget {
-  const TestReplySimulatorScreen({super.key});
+  final String? initialMessage;
+
+  const TestReplySimulatorScreen({super.key, this.initialMessage});
 
   @override
   State<TestReplySimulatorScreen> createState() => _TestReplySimulatorScreenState();
@@ -48,8 +50,13 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
       _isLoading = false;
     });
 
-    // Kirim sapaan awal bot simulasi
-    _simulateInitialGreeting();
+    // Kirim sapaan awal bot simulasi atau langsung uji pesan awal dari tombol ➤
+    final autoTest = widget.initialMessage?.trim() ?? '';
+    if (autoTest.isNotEmpty) {
+      _sendMessage(autoTest);
+    } else {
+      _simulateInitialGreeting();
+    }
   }
 
   void _simulateInitialGreeting() {
