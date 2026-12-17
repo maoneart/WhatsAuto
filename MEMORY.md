@@ -892,6 +892,17 @@
 - `lib/screens/contacts_tab.dart`: Menghapus opsi **Nomor Tak Dikenal Saja** (`except_phone`), menyisakan 3 target utama yang berfungsi penuh (**Semua Orang**, **Daftar Kontak Saya**, **Kecuali Kontak Tertentu**) beserta fallback otomatis `except_phone -> all`.
 - `MaoneAutoNotificationService.kt`: Memperkuat `isSenderInList` agar juga mencocokkan digit nomor dari WhatsApp `chatJid` (`628xxx@s.whatsapp.net`) selain nama kontak.
 
+### 🌿 Rombak Total UI & Mesin Aturan Ala AutoResponder for WA (v1.1.0+69 - 17 Desember 2026)
+- **Model & Engine Rekursif**:
+  - `lib/models/keyword_reply.dart`: Menambahkan `matchType` (`exact`, `contains`, `regex`, `all`), `extraReplies` (multi-balasan berurutan 2, 3, ... tak terhingga dalam 1 perintah), dan `subRules` (aturan lanjutan bercabang multi-level tanpa perlu Proyek Menu terpisah).
+  - `MaoneAutoNotificationService.kt` & `auto_reply_engine.dart`: Mendukung pencocokan `exact`/`contains`/`regex`/`all`, sesi cabang rekursif `session_rule_path_<sender>`, pengiriman multi-balasan berurutan (jeda 650ms antar balon chat WA), serta tag `%name%` dan `{{nama}}`.
+- **Tampilan Persis Referensi AutoResponder (`/sdcard/Download/auto/`)**:
+  - `lib/widgets/autoresponder_rule_card.dart`: Kartu aturan hijau gelap dengan highlight pill variabel, tombol cabang `N >`, dan switch ON/OFF langsung per aturan.
+  - `lib/screens/home_tab.dart`: Header hijau emerald `#0A5C3B` + Master Switch langsung di header + 1 tombol Simulator + daftar aturan langsung + FAB `+`.
+  - `lib/screens/add_edit_keyword_reply_screen.dart`: Editor bernomor `1 Saat saya menerima` (+ Bottom Sheet "Bagaimana teks harus cocok?"), `2 Balas dengan` (+ tombol `+ Tambah balasan` tak terhingga & `{}` tag variabel), serta tautan langsung ke `Aturan lanjutan`.
+  - `lib/screens/sub_rules_screen.dart`: Layar **Aturan lanjutan** dengan breadcrumb (`Aturan > !laporan > 1`), daftar cabang bercabang tak terbatas, dan tombol `+ Tambah aturan`.
+  - `lib/screens/tools_tab.dart`: Menampung Balasan AI, Google Sheets, Webhook Server, Pesan Sambutan (1/5/12 Bulan), Aplikasi Terhubung, Catatan Cepat, dan Live Monitor & Log tanpa duplikasi.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

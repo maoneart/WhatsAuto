@@ -1,14 +1,17 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
+import '../models/keyword_reply.dart';
+import '../services/csv_service.dart';
 import '../services/storage_service.dart';
 import '../theme/ios_theme.dart';
-import 'ai_reply_screen.dart';
-import 'diagnostic_log_screen.dart';
-import 'keyword_reply_list_screen.dart';
-import 'menu_reply_screen.dart';
+import '../widgets/autoresponder_rule_card.dart';
+import '../widgets/glassmorphism_modal.dart';
+import 'add_edit_keyword_reply_screen.dart';
 import 'settings_screen.dart';
-import 'spreadsheet_sync_screen.dart';
+import 'sub_rules_screen.dart';
 import 'test_reply_simulator_screen.dart';
 
 class HomeTab extends StatefulWidget {
@@ -25,7 +28,7 @@ class HomeTab extends StatefulWidget {
     required this.settings,
     required this.onSettingsChanged,
     this.isNotificationPermissionGranted = true,
-    this.isListenerConnected = false,
+    this.isListenerConnected = true,
     this.onRequestPermission,
     this.onOpenAppDetails,
     this.onRebindService,
@@ -36,15 +39,162 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
-  void _toggleAutoReply(bool val) async {
-    if (val && (!widget.isNotificationPermissionGranted || !widget.isListenerConnected)) {
+  List<KeywordReply> _rules = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRules();
+  }
+
+  Future<void> _loadRules() async {
+    final loaded = await StorageService.loadKeywordReplies();
+    if (!mounted) return;
+    setState(() {
+      _rules = loaded;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _persistRules() async {
+    await StorageService.saveKeywordReplies(_rules);
+    if (!widget.settings.isKeywordReplyEnabled && _rules.isNotEmpty) {
+      widget.settings.isKeywordReplyEnabled = true;
+      await StorageService.saveSettings(widget.settings);
+      widget.onSettingsChanged();
+    }
+  }
+
+  Future<void> _toggleAutoReply(bool val) async {
+    if (val && !widget.isNotificationPermissionGranted) {
       widget.onRequestPermission?.call();
+      return;
     }
     setState(() {
       widget.settings.isAutoReplyEnabled = val;
+      if (val) widget.settings.isKeywordReplyEnabled = true;
     });
     await StorageService.saveSettings(widget.settings);
     widget.onSettingsChanged();
+  }
+
+  Future<void> _addRule() async {
+    final created = await Navigator.of(context).push<KeywordReply>(
+      MaterialPageRoute(
+        builder: (_) => AddEditKeywordReplyScreen(ruleNumber: _rules.length + 1),
+      ),
+    );
+    if (created != null) {
+      setState(() => _rules.add(created));
+      await _persistRules();
+    }
+  }
+
+  Future<void> _editRule(int index) async {
+    final updated = await Navigator.of(context).push<KeywordReply>(
+      MaterialPageRoute(
+        builder: (_) => AddEditKeywordReplyScreen(
+          existingRule: _rules[index],
+          ruleNumber: index + 1,
+        ),
+      ),
+    );
+    if (updated != null) {
+      setState(() => _rules[index] = updated);
+      await _persistRules();
+    }
+  }
+
+  Future<void> _openSubRules(int index) async {
+    final rule = _rules[index];
+    final label = rule.incomingKeywords.trim().isEmpty
+        ? 'Aturan ${index + 1}'
+        : rule.incomingKeywords.trim();
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SubRulesScreen(
+          parentRule: rule,
+          breadcrumb: ['Aturan', label],
+        ),
+      ),
+    );
+    setState(() {});
+    await _persistRules();
+  }
+
+  Future<void> _confirmDeleteRule(int index) async {
+    final rule = _rules[index];
+    final ok = await GlassmorphismModal.showConfirmModal(
+      context: context,
+      title: 'Hapus Aturan?',
+      message: 'Aturan "${rule.incomingKeywords}" beserta semua cabangnya akan dihapus permanen.',
+      confirmText: 'Hapus',
+      confirmColor: IosPalette.iosRed,
+      icon: Icons.delete_outline_rounded,
+    );
+    if (ok == true) {
+      setState(() => _rules.removeAt(index));
+      await _persistRules();
+    }
+  }
+
+  Future<void> _importCsv() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'txt'],
+      );
+      if (result == null || result.files.single.path == null) return;
+      final content = await File(result.files.single.path!).readAsString();
+      final parsed = CsvService.parseKeywordRepliesCsv(content);
+      if (parsed.isEmpty) {
+        if (!mounted) return;
+        await GlassmorphismModal.showAlertModal(
+          context: context,
+          title: 'CSV Kosong',
+          message: 'Tidak ada baris aturan valid yang ditemukan di file CSV.',
+          icon: Icons.warning_amber_rounded,
+          iconColor: IosPalette.iosOrange,
+        );
+        return;
+      }
+      setState(() => _rules.addAll(parsed));
+      await _persistRules();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Berhasil mengimpor ${parsed.length} aturan dari CSV')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal impor CSV: $e'), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+
+  Future<void> _exportCsv() async {
+    if (_rules.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada aturan untuk diekspor')),
+      );
+      return;
+    }
+    try {
+      final path = await CsvService.saveKeywordCsvToDownload(_rules);
+      if (!mounted) return;
+      await GlassmorphismModal.showAlertModal(
+        context: context,
+        title: 'CSV Tersimpan',
+        message: 'Daftar aturan berhasil diekspor ke:\n$path',
+        icon: Icons.check_circle_outline_rounded,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal ekspor CSV: $e'), backgroundColor: Colors.redAccent),
+      );
+    }
   }
 
   void _openSettings() {
@@ -62,256 +212,204 @@ class _HomeTabState extends State<HomeTab> {
 
   @override
   Widget build(BuildContext context) {
-    final p = IosPalette.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerColor = isDark ? AutoResponderPalette.headerDark : AutoResponderPalette.headerLight;
+    final bgColor = isDark ? AutoResponderPalette.bgDark : AutoResponderPalette.bgLight;
     final isEnabled = widget.settings.isAutoReplyEnabled;
     final hasIssue = !widget.isNotificationPermissionGranted || !widget.isListenerConnected;
 
-    final statusColor = !widget.isNotificationPermissionGranted
-        ? IosPalette.iosOrange
-        : (!widget.isListenerConnected
-            ? IosPalette.iosOrange
-            : (isEnabled ? IosPalette.accent : p.textSecondary));
-
-    final statusText = !widget.isNotificationPermissionGranted
-        ? 'Izin Notifikasi Belum Aktif'
-        : (!widget.isListenerConnected
-            ? 'Layanan Belum Terhubung'
-            : (isEnabled ? 'Aktif' : 'Dijeda'));
-
     return Scaffold(
-      backgroundColor: p.bg,
+      backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: p.bg,
+        backgroundColor: headerColor,
         elevation: 0,
         titleSpacing: 16,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'MaoneAuto',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 24,
-                color: p.textPrimary,
-                letterSpacing: -0.5,
-              ),
-            ),
-            Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  statusText,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: statusColor,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ],
+        title: const Text(
+          'MaoneAuto',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 21,
+            letterSpacing: -0.3,
+          ),
         ),
         actions: [
+          // Master Switch langsung di Header persis Screenshot 1 AutoResponder
+          Center(
+            child: Transform.scale(
+              scale: 0.85,
+              child: CupertinoSwitch(
+                value: isEnabled,
+                activeTrackColor: AutoResponderPalette.accentGreen,
+                inactiveTrackColor: Colors.black26,
+                onChanged: _toggleAutoReply,
+              ),
+            ),
+          ),
+          // 1-satunya Tombol Simulator / Tanggapan Uji di Header
           IconButton(
-            icon: Icon(Icons.chat_bubble_outline_rounded, color: p.textPrimary, size: 22),
-            tooltip: 'Simulator Chat',
+            icon: const Icon(Icons.mark_chat_unread_outlined, color: Colors.white, size: 22),
+            tooltip: 'Tanggapan Uji / Simulator',
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const TestReplySimulatorScreen()),
               );
             },
           ),
-          IconButton(
-            icon: Icon(Icons.settings_outlined, color: p.textPrimary, size: 22),
-            tooltip: 'Pengaturan',
-            onPressed: _openSettings,
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            onSelected: (v) {
+              if (v == 'settings') _openSettings();
+              if (v == 'import') _importCsv();
+              if (v == 'export') _exportCsv();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'import', child: Text('Impor Aturan CSV')),
+              PopupMenuItem(value: 'export', child: Text('Ekspor Aturan CSV')),
+              PopupMenuItem(value: 'settings', child: Text('Pengaturan')),
+            ],
           ),
-          const SizedBox(width: 4),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
-          if (hasIssue) ...[
-            _buildPermissionBanner(p),
-            const SizedBox(height: 16),
-          ],
-
-          // 1. Master Switch
-          IosGroupedCard(
-            dividerIndent: 0,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    IosIconBadge(
-                      icon: isEnabled
-                          ? Icons.bolt_rounded
-                          : Icons.pause_rounded,
-                      color: isEnabled ? IosPalette.accent : p.textSecondary,
-                      size: 36,
+      floatingActionButton: FloatingActionButton(
+        onPressed: _addRule,
+        backgroundColor: isDark ? const Color(0xFF0E6E47) : AutoResponderPalette.headerLight,
+        foregroundColor: Colors.white,
+        elevation: 4,
+        shape: const CircleBorder(),
+        child: const Icon(Icons.add_rounded, size: 30),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: AutoResponderPalette.accentGreen))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+              children: [
+                if (hasIssue) ...[
+                  _buildPermissionBanner(isDark),
+                  const SizedBox(height: 12),
+                ],
+                if (_rules.isEmpty)
+                  _buildEmptyState(isDark)
+                else
+                  for (int i = 0; i < _rules.length; i++) ...[
+                    AutoResponderRuleCard(
+                      rule: _rules[i],
+                      isDark: isDark,
+                      onTap: () => _editRule(i),
+                      onOpenSubRules: () => _openSubRules(i),
+                      onToggle: (val) async {
+                        setState(() => _rules[i].isEnabled = val);
+                        await _persistRules();
+                      },
+                      onLongPress: () => _confirmDeleteRule(i),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Balasan Otomatis',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            isEnabled
-                                ? 'Merespons pesan WhatsApp masuk'
-                                : 'Layanan sedang dimatikan',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    CupertinoSwitch(
-                      value: isEnabled,
-                      activeTrackColor: IosPalette.accent,
-                      onChanged: _toggleAutoReply,
-                    ),
+                    const SizedBox(height: 10),
                   ],
-                ),
-              ),
-            ],
-          ),
+              ],
+            ),
+    );
+  }
 
-          // 2. Akses Cepat (Grid 2x2 Minimalis)
-          const IosSectionHeader('Modul Utama', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
-          GridView.count(
-            crossAxisCount: 2,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 1.45,
-            children: [
-              _QuickModuleTile(
-                title: 'Kata Kunci',
-                subtitle: 'Aturan & impor CSV',
-                icon: Icons.local_offer_rounded,
-                color: IosPalette.iosOrange,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const KeywordReplyListScreen()),
-                ),
-              ),
-              _QuickModuleTile(
-                title: 'Menu Balas',
-                subtitle: 'Katalog pohon angka',
-                icon: Icons.account_tree_rounded,
-                color: IosPalette.accent,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const MenuReplyScreen()),
-                ),
-              ),
-              _QuickModuleTile(
-                title: 'Balasan AI',
-                subtitle: '9Router & Gemini',
-                icon: Icons.auto_awesome_rounded,
-                color: IosPalette.iosPurple,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const AiReplyScreen()),
-                ),
-              ),
-              _QuickModuleTile(
-                title: 'Google Sheets',
-                subtitle: 'Sinkronisasi tabel',
-                icon: Icons.table_chart_rounded,
-                color: IosPalette.iosBlue,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SpreadsheetSyncScreen()),
-                ),
-              ),
-            ],
+  Widget _buildEmptyState(bool isDark) {
+    return Container(
+      margin: const EdgeInsets.only(top: 40),
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? AutoResponderPalette.cardDark : AutoResponderPalette.cardLight,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? AutoResponderPalette.borderDark : AutoResponderPalette.borderLight,
+        ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: isDark ? AutoResponderPalette.pillBgDark : AutoResponderPalette.pillBgLight,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.bolt_rounded, color: AutoResponderPalette.accentGreen, size: 30),
           ),
-
-          // 3. Diagnostik
-          const IosSectionHeader('Diagnostik', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
-          IosGroupedCard(
-            children: [
-              IosListRow(
-                icon: Icons.monitor_heart_rounded,
-                iconColor: IosPalette.iosBlue,
-                title: 'Live Monitor & Log',
-                subtitle: 'Pantau pesan masuk secara real-time',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const DiagnosticLogScreen()),
-                ),
-              ),
-            ],
+          const SizedBox(height: 14),
+          Text(
+            'Belum Ada Aturan Balasan',
+            style: TextStyle(
+              color: isDark ? Colors.white : const Color(0xFF111815),
+              fontSize: 16.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Buat aturan 1 perintah, multi-balasan berurutan, atau aturan lanjutan bercabang langsung dari tombol + di kanan bawah.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: isDark ? Colors.white60 : Colors.black54,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _addRule,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Buat Aturan Pertama', style: TextStyle(fontWeight: FontWeight.w700)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AutoResponderPalette.accentGreen,
+              foregroundColor: const Color(0xFF062112),
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPermissionBanner(IosPalette p) {
+  Widget _buildPermissionBanner(bool isDark) {
     final isPermMissing = !widget.isNotificationPermissionGranted;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: IosPalette.iosOrange.withOpacity(p.isDark ? 0.14 : 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: IosPalette.iosOrange.withOpacity(0.35), width: 0.8),
+        color: IosPalette.iosOrange.withOpacity(isDark ? 0.14 : 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: IosPalette.iosOrange.withOpacity(0.4), width: 0.9),
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            color: IosPalette.iosOrange,
-            size: 22,
-          ),
+          const Icon(Icons.warning_amber_rounded, color: IosPalette.iosOrange, size: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isPermMissing
-                      ? 'Izin Notifikasi Diperlukan'
-                      : 'Layanan Listener Terputus',
+                  isPermMissing ? 'Izin Notifikasi Diperlukan' : 'Layanan Listener Terputus',
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
+                    color: isDark ? Colors.white : const Color(0xFF111815),
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   isPermMissing
-                      ? 'Aktifkan akses notifikasi agar bot dapat membalas.'
+                      ? 'Aktifkan akses notifikasi agar bot bisa membalas.'
                       : 'Ketuk Pulihkan untuk menyambungkan ulang.',
-                  style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: isPermMissing
-                ? widget.onRequestPermission
-                : widget.onRebindService,
+            onPressed: isPermMissing ? widget.onRequestPermission : widget.onRebindService,
             style: TextButton.styleFrom(
               backgroundColor: IosPalette.iosOrange,
               foregroundColor: Colors.white,
@@ -325,74 +423,6 @@ class _HomeTabState extends State<HomeTab> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _QuickModuleTile extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _QuickModuleTile({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = IosPalette.of(context);
-    return Material(
-      color: p.surface,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: p.isDark
-                ? null
-                : Border.all(color: Colors.black.withOpacity(0.04), width: 0.5),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IosIconBadge(icon: icon, color: color, size: 32),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

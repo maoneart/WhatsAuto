@@ -12,8 +12,10 @@ class AutoReplyEngine {
   final bool isSheetEnabled;
   final AppSettings settings;
   final Map<String, List<MenuNode>> projectNodes; // projectId -> nodes
+  static const String multiReplySeparator = '\u001E<<MAONE_NEXT_CHAT>>\u001E';
   final Map<String, String> _sessions = {}; // senderId -> 'idle', 'parent', or '<node_id>'
   final Map<String, String> _sessionProjects = {}; // senderId -> '<project_id>'
+  final Map<String, String> _sessionRulePaths = {}; // senderKey -> 'ruleId/subRuleId'
   final Map<String, DateTime> _lastChatTime = {};
   final Map<String, DateTime> _defaultRepliedTime = {};
 
@@ -114,6 +116,7 @@ class AutoReplyEngine {
 
     rep = rep.replaceAll(RegExp(r'\{\{?pesan\}?\}', caseSensitive: false), tags['pesan']!);
     rep = rep.replaceAll(RegExp(r'\{\{?message\}?\}', caseSensitive: false), tags['pesan']!);
+    rep = rep.replaceAll(RegExp(r'%name%', caseSensitive: false), tags['nama']!);
 
     return rep;
   }
@@ -122,6 +125,7 @@ class AutoReplyEngine {
     _sessions[senderId] = 'idle';
     _sessionProjects.remove(senderId);
     final key = _canonicalSenderKey(senderId);
+    _sessionRulePaths.remove(key);
     _lastChatTime.remove(key);
     _defaultRepliedTime.remove(key);
   }
@@ -330,79 +334,113 @@ class AutoReplyEngine {
     // FASE 1: Cek Balasan Kata Kunci (Keyword Replies) TERLEBIH DAHULU
     // Persis WhatsAuto resmi: kata kunci selalu memiliki prioritas lebih tinggi daripada menu
     // =========================================================================
-    if (settings.isKeywordReplyEnabled && keywordReplies.isNotEmpty) {
+    // =========================================================================
+    // FASE 1: Mesin Aturan Terpadu (1 Perintah / Bercabang Multi-Level + Multi-Balasan)
+    // =========================================================================
+    bool matchesRuleType(KeywordReply rule, String targetType) {
+      if (!rule.isEnabled) return false;
+      final mt = rule.matchType.isNotEmpty
+          ? rule.matchType
+          : (rule.incomingKeywords.trim() == '*'
+              ? 'all'
+              : (rule.isExactMatch ? 'exact' : 'contains'));
+      if (mt != targetType) return false;
+      final rawKw = rule.incomingKeywords.trim();
+      if (rawKw.isEmpty) return false;
+      if (mt == 'all') return true;
+      if (mt == 'regex') {
+        try {
+          return RegExp(rawKw, caseSensitive: false).hasMatch(cleanMsg);
+        } catch (_) {
+          return false;
+        }
+      }
+      final keywords = parseKeywordList(rawKw);
+      if (mt == 'exact') {
+        return keywords.any((k) => k != '*' && (k == lowerMsg || k == normalizedMsg));
+      }
+      return keywords.any((k) => k != '*' && (lowerMsg.contains(k) || matchesContains(normalizedMsg, paddedMsg, k)));
+    }
 
-      // 1. Prioritas 1: Exact Match (Cocokan Tepat) untuk kata kunci spesifik (bukan '*')
-      for (final rule in keywordReplies) {
-        if (!rule.isEnabled || !rule.isExactMatch) continue;
-        final keywords = parseKeywordList(rule.incomingKeywords);
-        final isMatch = keywords.any((k) {
-          return k != '*' && k == normalizedMsg;
-        });
+    List<KeywordReply>? findSubRulesForPath(String path) {
+      if (path.isEmpty) return null;
+      final parts = path.split('/').where((p) => p.isNotEmpty).toList();
+      List<KeywordReply> currentList = keywordReplies;
+      KeywordReply? found;
+      for (final part in parts) {
+        final idx = currentList.indexWhere((r) => r.id == part);
+        if (idx == -1) return null;
+        found = currentList[idx];
+        currentList = found.subRules;
+      }
+      return found?.subRules;
+    }
 
-        if (isMatch) {
-          var reply = applyTags(rule.replyMessage, senderId: senderId, incomingMessage: cleanMsg);
-
-          if (rule.useMenuReply) {
-            final targetProjId = (rule.targetMenuProjectId != null && rule.targetMenuProjectId!.isNotEmpty)
-                ? rule.targetMenuProjectId!
-                : 'default_main';
-            final targetNodes = projectNodes[targetProjId] ?? nodes;
-            _sessionProjects[senderId] = targetProjId;
-            _sessions[senderId] = 'parent';
-            final menuText = renderMenu('parent', customNodes: targetNodes);
-            return (reply.trim().isEmpty || reply.trim() == 'Menu Balas') ? menuText : '$reply\n\n$menuText';
-          }
-          if (rule.useWebhook) {
-            reply = '🌐 [Pesan diproses via Web Server]';
-          }
-          if (rule.useAiReply) {
-            reply = '🤖 [Balasan otomatis oleh AI]';
-          }
-          // Reset sesi menu menjadi idle
-          _sessions[senderId] = 'idle';
-          _sessionProjects.remove(senderId);
-          if (reply.trim().isNotEmpty) {
-            return reply;
-          }
+    String? runRule(KeywordReply rule, String nextPath) {
+      final hasActiveSub = rule.subRules.any((s) => s.isEnabled);
+      void syncSession() {
+        _sessions[senderId] = 'idle';
+        _sessionProjects.remove(senderId);
+        if (hasActiveSub) {
+          _sessionRulePaths[senderKey] = nextPath;
+        } else {
+          _sessionRulePaths.remove(senderKey);
         }
       }
 
-      // 2. Prioritas 2: Contains Match (Mengandung) untuk kata kunci spesifik (bukan '*')
-      for (final rule in keywordReplies) {
-        if (!rule.isEnabled || rule.isExactMatch) continue;
-        final keywords = parseKeywordList(rule.incomingKeywords);
-        final isMatch = keywords.any((cleanKw) {
-          return matchesContains(normalizedMsg, paddedMsg, cleanKw);
-        });
+      if (rule.useMenuReply && !hasActiveSub) {
+        final targetProjId = (rule.targetMenuProjectId != null && rule.targetMenuProjectId!.isNotEmpty)
+            ? rule.targetMenuProjectId!
+            : 'default_main';
+        final targetNodes = projectNodes[targetProjId] ?? nodes;
+        _sessionProjects[senderId] = targetProjId;
+        _sessions[senderId] = 'parent';
+        _sessionRulePaths.remove(senderKey);
+        final menuText = renderMenu('parent', customNodes: targetNodes);
+        final rep = applyTags(rule.replyMessage, senderId: senderId, incomingMessage: cleanMsg);
+        return (rep.trim().isEmpty || rep.trim() == 'Menu Balas') ? menuText : '$rep\n\n$menuText';
+      }
+      if (rule.useWebhook) {
+        syncSession();
+        return '🌐 [Pesan diproses via Web Server]';
+      }
+      if (rule.useAiReply) {
+        syncSession();
+        return '🤖 [Balasan otomatis oleh AI]';
+      }
+      syncSession();
+      final parts = rule.allReplies
+          .map((t) => applyTags(t, senderId: senderId, incomingMessage: cleanMsg))
+          .where((t) => t.trim().isNotEmpty)
+          .toList();
+      return parts.isEmpty ? null : parts.join(multiReplySeparator);
+    }
 
-        if (isMatch) {
-          var reply = applyTags(rule.replyMessage, senderId: senderId, incomingMessage: cleanMsg);
-
-          if (rule.useMenuReply) {
-            final targetProjId = (rule.targetMenuProjectId != null && rule.targetMenuProjectId!.isNotEmpty)
-                ? rule.targetMenuProjectId!
-                : 'default_main';
-            final targetNodes = projectNodes[targetProjId] ?? nodes;
-            _sessionProjects[senderId] = targetProjId;
-            _sessions[senderId] = 'parent';
-            final menuText = renderMenu('parent', customNodes: targetNodes);
-            return (reply.trim().isEmpty || reply.trim() == 'Menu Balas') ? menuText : '$reply\n\n$menuText';
-          }
-          if (rule.useWebhook) {
-            reply = '🌐 [Pesan diproses via Web Server]';
-          }
-          if (rule.useAiReply) {
-            reply = '🤖 [Balasan otomatis oleh AI]';
-          }
-          // Reset sesi menu menjadi idle
-          _sessions[senderId] = 'idle';
-          _sessionProjects.remove(senderId);
-          if (reply.trim().isNotEmpty) {
-            return reply;
+    String? evalList(List<KeywordReply> rules, String parentPath, bool includeWildcard) {
+      final order = includeWildcard ? ['exact', 'contains', 'regex', 'all'] : ['exact', 'contains', 'regex'];
+      for (final mt in order) {
+        for (final rule in rules) {
+          if (matchesRuleType(rule, mt)) {
+            final nextPath = parentPath.isEmpty ? rule.id : '$parentPath/${rule.id}';
+            final res = runRule(rule, nextPath);
+            if (res != null && res.trim().isNotEmpty) return res;
           }
         }
       }
+      return null;
+    }
+
+    if (keywordReplies.isNotEmpty) {
+      final activePath = _sessionRulePaths[senderKey] ?? '';
+      if (activePath.isNotEmpty) {
+        final activeSubs = findSubRulesForPath(activePath);
+        if (activeSubs != null && activeSubs.isNotEmpty) {
+          final subRes = evalList(activeSubs, activePath, true);
+          if (subRes != null && subRes.isNotEmpty) return subRes;
+        }
+      }
+      final rootRes = evalList(keywordReplies, '', false);
+      if (rootRes != null && rootRes.isNotEmpty) return rootRes;
     }
 
     // =========================================================================

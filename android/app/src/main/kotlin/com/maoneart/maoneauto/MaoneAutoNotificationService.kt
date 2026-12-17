@@ -35,6 +35,7 @@ object ServiceLogManager {
 class MaoneAutoNotificationService : NotificationListenerService() {
 
     companion object {
+        const val MULTI_REPLY_SEP = "\u001E<<MAONE_NEXT_CHAT>>\u001E"
         var isServiceConnected: Boolean = false
         var instance: MaoneAutoNotificationService? = null
 
@@ -418,18 +419,24 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return
             }
 
-            // 7. Tambahkan Header & Footer jika diaktifkan (persis WhatsAuto asli)
+            // 7. Split Multi-Balasan (1 perintah -> 1, 2, 3, ... chat berurutan) & Tambahkan Header/Footer
             val enableHeader = prefs.getBoolean("flutter.enable_reply_header", false)
             val headerText = prefs.getString("flutter.reply_header_text", "*[Balasan Otomatis]*\n") ?: "*[Balasan Otomatis]*\n"
             val enableFooter = prefs.getBoolean("flutter.enable_reply_footer", false)
             val footerText = prefs.getString("flutter.reply_footer_text", "\n_Terkirim via MaoneAuto_") ?: "\n_Terkirim via MaoneAuto_"
 
-            var finalReply = replyText
-            if (enableHeader && headerText.isNotBlank()) {
-                finalReply = headerText.trimEnd() + "\n" + finalReply
-            }
-            if (enableFooter && footerText.isNotBlank()) {
-                finalReply = finalReply + "\n" + footerText.trimStart()
+            val rawReplies = replyText.split(MULTI_REPLY_SEP).map { it.trim() }.filter { it.isNotEmpty() }
+            if (rawReplies.isEmpty()) return
+
+            val messagesToSend = rawReplies.mapIndexed { idx, part ->
+                var msg = part
+                if (idx == 0 && enableHeader && headerText.isNotBlank()) {
+                    msg = headerText.trimEnd() + "\n" + msg
+                }
+                if (idx == rawReplies.lastIndex && enableFooter && footerText.isNotBlank()) {
+                    msg = msg + "\n" + footerText.trimStart()
+                }
+                msg
             }
 
             // 8. Cek Mode Timer / Delay / Once
@@ -459,14 +466,24 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             lastReplyPerSender[cleanSender] = now
             processedKeys[messageKey] = now
 
-            ServiceLogManager.log("🚀 Membalas '$cleanSender': '$finalReply'")
+            ServiceLogManager.log("🚀 Membalas '$cleanSender' (${messagesToSend.size} chat): '${messagesToSend.first()}'")
 
-            if (replyTimeMode == "delay" && replyDelaySeconds > 0) {
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    sendReply(this, quickReplyAction, finalReply)
-                }, (replyDelaySeconds * 1000).toLong())
+            val baseDelayMs = if (replyTimeMode == "delay" && replyDelaySeconds > 0) {
+                (replyDelaySeconds * 1000).toLong()
             } else {
-                sendReply(this, quickReplyAction, finalReply)
+                0L
+            }
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            for (i in messagesToSend.indices) {
+                val msgPart = messagesToSend[i]
+                val delayMs = baseDelayMs + (i * 650L)
+                if (delayMs == 0L) {
+                    sendReply(this, quickReplyAction, msgPart)
+                } else {
+                    handler.postDelayed({
+                        sendReply(this, quickReplyAction, msgPart)
+                    }, delayMs)
+                }
             }
         } catch (t: Throwable) {
             ServiceLogManager.log("❌ Unhandled error: ${t.message}")
@@ -942,144 +959,196 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
         try {
             // =========================================================================
-            // FASE 1: Cek Balasan Kata Kunci (Keyword Replies) TERLEBIH DAHULU
-            // Persis WhatsAuto resmi: kata kunci selalu memiliki prioritas lebih tinggi daripada menu
+            // FASE 1: Mesin Aturan Terpadu (1 Perintah / Bercabang Multi-Level ala AutoResponder)
+            // Mendukung Exact, Contains, RegEx, Wildcard (*), serta Sub-Aturan (subRules) rekursif
             // =========================================================================
-            val isKeywordEnabled = prefs.getBoolean("flutter.is_keyword_reply_enabled", false)
-            var keywordJsonStr = prefs.getString("flutter.keyword_replies_cache", null)
-            if (keywordJsonStr == null) {
-                keywordJsonStr = """[{"id":"default_hay","incomingKeywords":"hay","replyMessage":"hallo","isExactMatch":true,"isEnabled":true,"useMenuReply":false},{"id":"default_menu","incomingKeywords":"menu","replyMessage":"Silakan pilih menu layanan kami di bawah ini:","isExactMatch":true,"isEnabled":true,"useMenuReply":true}]"""
+            val lowerCleanMsg = cleanMsg.lowercase()
+            val sessionRulePathKey = "flutter.session_rule_path_$senderKey"
+            val activeRulePath = prefs.getString(sessionRulePathKey, "") ?: ""
+            val keywordJsonStr = prefs.getString("flutter.keyword_replies_cache", null)
+
+            fun resolveRuleMatchType(rule: JSONObject): String {
+                val mt = rule.optString("matchType", "").trim().lowercase()
+                if (mt.isNotEmpty()) return mt
+                val rawKw = rule.optString("incomingKeywords", "").trim()
+                if (rawKw == "*") return "all"
+                return if (rule.optBoolean("isExactMatch", true)) "exact" else "contains"
             }
-            if (isKeywordEnabled && !keywordJsonStr.isNullOrEmpty()) {
-                try {
-                    val kwArray = JSONArray(keywordJsonStr)
 
-                    // Prioritas 1: Exact Match untuk kata kunci spesifik (bukan '*')
-                    for (i in 0 until kwArray.length()) {
-                        val rule = kwArray.getJSONObject(i)
-                        if (!rule.optBoolean("isEnabled", true) || !rule.optBoolean("isExactMatch", true)) continue
-                        val rawKeywords = rule.optString("incomingKeywords", "")
+            fun hasActiveSubRules(rule: JSONObject): Boolean {
+                val subs = rule.optJSONArray("subRules") ?: return false
+                for (j in 0 until subs.length()) {
+                    if (subs.optJSONObject(j)?.optBoolean("isEnabled", true) == true) return true
+                }
+                return false
+            }
+
+            fun matchesRuleForType(rule: JSONObject, targetType: String): Boolean {
+                if (!rule.optBoolean("isEnabled", true)) return false
+                val mt = resolveRuleMatchType(rule)
+                if (mt != targetType) return false
+                val rawKeywords = rule.optString("incomingKeywords", "").trim()
+                if (rawKeywords.isEmpty()) return false
+                return when (mt) {
+                    "all" -> true
+                    "regex" -> try {
+                        Regex(rawKeywords, RegexOption.IGNORE_CASE).containsMatchIn(cleanMsg)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    "exact" -> {
                         val keywordsList = parseKeywordList(rawKeywords)
-
-                        val isMatch = keywordsList.any { kw ->
+                        keywordsList.any { kw ->
                             val cleanKw = kw.replace(Regex("[ ?!.\\n]"), "")
-                            kw != "*" && (kw == normalizedMsg || (cleanKw.isNotEmpty() && cleanKw == compactMsg))
+                            kw != "*" && (
+                                kw == lowerCleanMsg ||
+                                kw == normalizedMsg ||
+                                (cleanKw.isNotEmpty() && cleanKw == compactMsg)
+                            )
                         }
-                        if (isMatch) {
-                            var rep = formatTags(rule.optString("replyMessage", ""), sender, cleanMsg)
-                            if (rule.optBoolean("useMenuReply", false)) {
-                                val targetProjId = rule.optString("targetMenuProjectId", "default_main").ifEmpty { "default_main" }
-                                val targetNodes = getProjectNodes(targetProjId)
-                                if (targetNodes.isNotEmpty()) {
-                                    prefs.edit()
-                                        .putString(sessionPrefKey, "parent")
-                                        .putString(sessionProjectPrefKey, targetProjId)
-                                        .apply()
-                                    val menuText = renderMenu(targetNodes, "parent")
-                                    return if (rep.isBlank() || rep.equals("Menu Balas", ignoreCase = true)) menuText else "$rep\n\n$menuText"
-                                }
+                    }
+                    else -> {
+                        val keywordsList = parseKeywordList(rawKeywords)
+                        keywordsList.any { kw ->
+                            kw != "*" && (
+                                lowerCleanMsg.contains(kw) ||
+                                matchesContains(normalizedMsg, paddedMsg, kw)
+                            )
+                        }
+                    }
+                }
+            }
+
+            fun findSubRulesByPath(rootArray: JSONArray, path: String): JSONArray? {
+                if (path.isBlank()) return null
+                val parts = path.split("/").filter { it.isNotBlank() }
+                var currentArr: JSONArray? = rootArray
+                var foundRule: JSONObject? = null
+                for (part in parts) {
+                    val arr = currentArr ?: return null
+                    var matched: JSONObject? = null
+                    for (i in 0 until arr.length()) {
+                        val candidate = arr.optJSONObject(i)
+                        if (candidate != null && candidate.optString("id", "") == part) {
+                            matched = candidate
+                            break
+                        }
+                    }
+                    if (matched == null) return null
+                    foundRule = matched
+                    currentArr = matched.optJSONArray("subRules")
+                }
+                return foundRule?.optJSONArray("subRules")
+            }
+
+            fun executeMatchedRule(rule: JSONObject, newRulePath: String): String? {
+                val hasSub = hasActiveSubRules(rule)
+                fun updateRuleSession() {
+                    val ed = prefs.edit()
+                        .putString(sessionPrefKey, "idle")
+                        .remove(sessionProjectPrefKey)
+                    if (hasSub) {
+                        ed.putString(sessionRulePathKey, newRulePath)
+                    } else {
+                        ed.remove(sessionRulePathKey)
+                    }
+                    ed.apply()
+                }
+
+                val rep = formatTags(rule.optString("replyMessage", ""), sender, cleanMsg)
+                if (rule.optBoolean("useMenuReply", false) && !hasSub) {
+                    val targetProjId = rule.optString("targetMenuProjectId", "default_main").ifEmpty { "default_main" }
+                    val targetNodes = getProjectNodes(targetProjId)
+                    if (targetNodes.isNotEmpty()) {
+                        prefs.edit()
+                            .putString(sessionPrefKey, "parent")
+                            .putString(sessionProjectPrefKey, targetProjId)
+                            .remove(sessionRulePathKey)
+                            .apply()
+                        val menuText = renderMenu(targetNodes, "parent")
+                        return if (rep.isBlank() || rep.equals("Menu Balas", ignoreCase = true)) menuText else "$rep\n\n$menuText"
+                    }
+                }
+                if (rule.optBoolean("useWebhook", false)) {
+                    val webhookUrl = prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
+                        prefs.getString("server_webhook_url", "") ?: ""
+                    } ?: ""
+                    val hookRep = queryWebhook(webhookUrl, sender, cleanMsg)
+                    if (!hookRep.isNullOrBlank()) {
+                        updateRuleSession()
+                        return formatTags(hookRep, sender, cleanMsg)
+                    }
+                    return null
+                }
+                if (rule.optBoolean("useAiReply", false)) {
+                    if (canAiReply) {
+                        val aiRep = queryAi(sender, cleanMsg, prefs)
+                        if (!aiRep.isNullOrBlank()) {
+                            updateRuleSession()
+                            return formatTags(aiRep, sender, cleanMsg)
+                        }
+                    } else {
+                        ServiceLogManager.log("🤖 Balasan AI dilewati untuk ${if (isGroup) "Grup" else "Pribadi"} karena sakelar AI khusus ini nonaktif")
+                    }
+                    return null
+                }
+                updateRuleSession()
+                val allParts = mutableListOf<String>()
+                if (rep.isNotBlank()) allParts.add(rep)
+                val extrasArr = rule.optJSONArray("extraReplies")
+                if (extrasArr != null) {
+                    for (k in 0 until extrasArr.length()) {
+                        val extraRaw = extrasArr.optString(k, "").trim()
+                        if (extraRaw.isNotEmpty()) {
+                            allParts.add(formatTags(extraRaw, sender, cleanMsg))
+                        }
+                    }
+                }
+                return if (allParts.isNotEmpty()) allParts.joinToString(MULTI_REPLY_SEP) else null
+            }
+
+            fun evaluateRuleArray(arr: JSONArray, parentPath: String, includeWildcard: Boolean): String? {
+                val order = if (includeWildcard) listOf("exact", "contains", "regex", "all") else listOf("exact", "contains", "regex")
+                for (mt in order) {
+                    for (i in 0 until arr.length()) {
+                        val rule = arr.optJSONObject(i) ?: continue
+                        if (matchesRuleForType(rule, mt)) {
+                            val ruleId = rule.optString("id", "r_$i")
+                            val nextPath = if (parentPath.isBlank()) ruleId else "$parentPath/$ruleId"
+                            val res = executeMatchedRule(rule, nextPath)
+                            if (!res.isNullOrBlank()) return res
+                        }
+                    }
+                }
+                return null
+            }
+
+            val parsedRootRules: JSONArray? = if (!keywordJsonStr.isNullOrEmpty()) {
+                try { JSONArray(keywordJsonStr) } catch (_: Exception) { null }
+            } else {
+                null
+            }
+
+            if (parsedRootRules != null && parsedRootRules.length() > 0) {
+                try {
+                    // 1A. Cek Aturan Lanjutan (Sub-Rules) jika pengirim sedang berada dalam sesi cabang
+                    if (activeRulePath.isNotBlank()) {
+                        val activeSubs = findSubRulesByPath(parsedRootRules, activeRulePath)
+                        if (activeSubs != null && activeSubs.length() > 0) {
+                            val subReply = evaluateRuleArray(activeSubs, activeRulePath, includeWildcard = true)
+                            if (!subReply.isNullOrBlank()) {
+                                return subReply
                             }
-                            if (rule.optBoolean("useWebhook", false)) {
-                                val webhookUrl = prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
-                                    prefs.getString("server_webhook_url", "") ?: ""
-                                } ?: ""
-                                val hookRep = queryWebhook(webhookUrl, sender, cleanMsg)
-                                if (!hookRep.isNullOrBlank()) {
-                                    prefs.edit()
-                                        .putString(sessionPrefKey, "idle")
-                                        .remove(sessionProjectPrefKey)
-                                        .apply()
-                                    return formatTags(hookRep, sender, cleanMsg)
-                                }
-                                return null
-                            }
-                            if (rule.optBoolean("useAiReply", false)) {
-                                if (canAiReply) {
-                                    val aiRep = queryAi(sender, cleanMsg, prefs)
-                                    if (!aiRep.isNullOrBlank()) {
-                                        prefs.edit()
-                                            .putString(sessionPrefKey, "idle")
-                                            .remove(sessionProjectPrefKey)
-                                            .apply()
-                                        return formatTags(aiRep, sender, cleanMsg)
-                                    }
-                                } else {
-                                    ServiceLogManager.log("🤖 Balasan AI dilewati untuk ${if (isGroup) "Grup" else "Pribadi"} karena sakelar AI khusus ini nonaktif")
-                                }
-                                return null
-                            }
-                            // Jika kata kunci biasa (tidak pakai menu), reset sesi menu menjadi idle
-                            prefs.edit()
-                                .putString(sessionPrefKey, "idle")
-                                .remove(sessionProjectPrefKey)
-                                .apply()
-                            if (rep.isNotBlank()) return rep
                         }
                     }
 
-                    // Prioritas 2: Contains Match untuk kata kunci spesifik (bukan '*')
-                    for (i in 0 until kwArray.length()) {
-                        val rule = kwArray.getJSONObject(i)
-                        if (!rule.optBoolean("isEnabled", true) || rule.optBoolean("isExactMatch", true)) continue
-                        val rawKeywords = rule.optString("incomingKeywords", "")
-                        val keywordsList = parseKeywordList(rawKeywords)
-
-                        val isMatch = keywordsList.any { kw ->
-                            matchesContains(normalizedMsg, paddedMsg, kw)
-                        }
-                        if (isMatch) {
-                            var rep = formatTags(rule.optString("replyMessage", ""), sender, cleanMsg)
-                            if (rule.optBoolean("useMenuReply", false)) {
-                                val targetProjId = rule.optString("targetMenuProjectId", "default_main").ifEmpty { "default_main" }
-                                val targetNodes = getProjectNodes(targetProjId)
-                                if (targetNodes.isNotEmpty()) {
-                                    prefs.edit()
-                                        .putString(sessionPrefKey, "parent")
-                                        .putString(sessionProjectPrefKey, targetProjId)
-                                        .apply()
-                                    val menuText = renderMenu(targetNodes, "parent")
-                                    return if (rep.isBlank() || rep.equals("Menu Balas", ignoreCase = true)) menuText else "$rep\n\n$menuText"
-                                }
-                            }
-                            if (rule.optBoolean("useWebhook", false)) {
-                                val webhookUrl = prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
-                                    prefs.getString("server_webhook_url", "") ?: ""
-                                } ?: ""
-                                val hookRep = queryWebhook(webhookUrl, sender, cleanMsg)
-                                if (!hookRep.isNullOrBlank()) {
-                                    prefs.edit()
-                                        .putString(sessionPrefKey, "idle")
-                                        .remove(sessionProjectPrefKey)
-                                        .apply()
-                                    return formatTags(hookRep, sender, cleanMsg)
-                                }
-                                return null
-                            }
-                            if (rule.optBoolean("useAiReply", false)) {
-                                if (canAiReply) {
-                                    val aiRep = queryAi(sender, cleanMsg, prefs)
-                                    if (!aiRep.isNullOrBlank()) {
-                                        prefs.edit()
-                                            .putString(sessionPrefKey, "idle")
-                                            .remove(sessionProjectPrefKey)
-                                            .apply()
-                                        return formatTags(aiRep, sender, cleanMsg)
-                                    }
-                                } else {
-                                    ServiceLogManager.log("🤖 Balasan AI dilewati untuk ${if (isGroup) "Grup" else "Pribadi"} karena sakelar AI khusus ini nonaktif")
-                                }
-                                return null
-                            }
-                            // Jika kata kunci biasa (tidak pakai menu), reset sesi menu menjadi idle
-                            prefs.edit()
-                                .putString(sessionPrefKey, "idle")
-                                .remove(sessionProjectPrefKey)
-                                .apply()
-                            if (rep.isNotBlank()) return rep
-                        }
+                    // 1B. Cek Aturan Utama (Exact -> Contains -> RegEx)
+                    val rootReply = evaluateRuleArray(parsedRootRules, "", includeWildcard = false)
+                    if (!rootReply.isNullOrBlank()) {
+                        return rootReply
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Error checking keyword replies: ${e.message}")
+                    Log.e(TAG, "Error checking rules: ${e.message}")
                 }
             }
 
@@ -1243,61 +1312,15 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 }
             }
 
-            // C. Wildcard Catch-All (*) dari Balasan Kata Kunci (Membalas SEMUA pesan masuk)
-            if (isKeywordEnabled && !keywordJsonStr.isNullOrEmpty()) {
+            // C. Wildcard Catch-All (*) dari Aturan Utama (Membalas SEMUA pesan masuk)
+            if (parsedRootRules != null && parsedRootRules.length() > 0) {
                 try {
-                    val kwArray = JSONArray(keywordJsonStr)
-                    for (i in 0 until kwArray.length()) {
-                        val rule = kwArray.getJSONObject(i)
-                        if (!rule.optBoolean("isEnabled", true)) continue
-                        val rawKeywords = rule.optString("incomingKeywords", "")
-                        val hasWildcard = parseKeywordList(rawKeywords).any { it == "*" }
-                        if (hasWildcard) {
-                            var rep = formatTags(rule.optString("replyMessage", ""), sender, cleanMsg)
-                            if (rule.optBoolean("useMenuReply", false)) {
-                                val targetProjId = rule.optString("targetMenuProjectId", "default_main").ifEmpty { "default_main" }
-                                val targetNodes = getProjectNodes(targetProjId)
-                                if (targetNodes.isNotEmpty()) {
-                                    prefs.edit()
-                                        .putString(sessionPrefKey, "parent")
-                                        .putString(sessionProjectPrefKey, targetProjId)
-                                        .apply()
-                                    val menuText = renderMenu(targetNodes, "parent")
-                                    return if (rep.isBlank() || rep.equals("Menu Balas", ignoreCase = true)) menuText else "$rep\n\n$menuText"
-                                }
-                            }
-                            if (rule.optBoolean("useWebhook", false)) {
-                                val webhookUrl = prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
-                                    prefs.getString("server_webhook_url", "") ?: ""
-                                } ?: ""
-                                val hookRep = queryWebhook(webhookUrl, sender, cleanMsg)
-                                if (!hookRep.isNullOrBlank()) {
-                                    prefs.edit()
-                                        .putString(sessionPrefKey, "idle")
-                                        .remove(sessionProjectPrefKey)
-                                        .apply()
-                                    return formatTags(hookRep, sender, cleanMsg)
-                                }
-                                return null
-                            }
-                            if (rule.optBoolean("useAiReply", false)) {
-                                if (canAiReply) {
-                                    val aiRep = queryAi(sender, cleanMsg, prefs)
-                                    if (!aiRep.isNullOrBlank()) {
-                                        prefs.edit()
-                                            .putString(sessionPrefKey, "idle")
-                                            .remove(sessionProjectPrefKey)
-                                            .apply()
-                                        return formatTags(aiRep, sender, cleanMsg)
-                                    }
-                                }
-                                return null
-                            }
-                            prefs.edit()
-                                .putString(sessionPrefKey, "idle")
-                                .remove(sessionProjectPrefKey)
-                                .apply()
-                            if (rep.isNotBlank()) return rep
+                    for (i in 0 until parsedRootRules.length()) {
+                        val rule = parsedRootRules.optJSONObject(i) ?: continue
+                        if (matchesRuleForType(rule, "all")) {
+                            val ruleId = rule.optString("id", "r_$i")
+                            val res = executeMatchedRule(rule, ruleId)
+                            if (!res.isNullOrBlank()) return res
                         }
                     }
                 } catch (e: Exception) {

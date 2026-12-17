@@ -99,16 +99,23 @@ class _TestReplySimulatorScreenState extends State<TestReplySimulatorScreen> {
       setState(() {
         if (reply.trim().isEmpty) {
           _messages.add(_ChatMessage(
-            text: '🔇 *(Pesan diabaikan: Tidak cocok dengan kata kunci terdaftar)*',
+            text: '🔇 *(Pesan diabaikan: Tidak cocok dengan aturan terdaftar)*',
             isUser: false,
             time: _getCurrentTime(),
           ));
         } else {
-          _messages.add(_ChatMessage(
-            text: reply,
-            isUser: false,
-            time: _getCurrentTime(),
-          ));
+          final parts = reply
+              .split(AutoReplyEngine.multiReplySeparator)
+              .map((p) => p.trim())
+              .where((p) => p.isNotEmpty)
+              .toList();
+          for (final part in parts) {
+            _messages.add(_ChatMessage(
+              text: part,
+              isUser: false,
+              time: _getCurrentTime(),
+            ));
+          }
         }
       });
 
