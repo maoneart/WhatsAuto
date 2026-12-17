@@ -109,8 +109,11 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
 
   String _matchTypeShortLabel(String mt) {
     switch (mt) {
+      case 'similarity':
+        return 'Kemiripan';
+      case 'pattern':
       case 'contains':
-        return 'Pola / Isi';
+        return 'Pola';
       case 'regex':
         return 'RegEx';
       default:
@@ -122,17 +125,21 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     switch (mt) {
       case 'all':
         return 'Cocok dengan semua pesan masuk apa pun (kecuali sudah cocok dengan aturan lebih spesifik).';
+      case 'similarity':
+        return 'Juga mengenali salah ketik (typo) dan susunan kata lain dengan panjang serupa.';
+      case 'pattern':
       case 'contains':
-        return 'Cocok jika pesan masuk mengandung kata kunci ini (pisahkan beberapa kata kunci dengan koma).';
+        return 'Gunakan * untuk teks apa pun: *halo* cocok dengan setiap pesan yang berisi halo.';
       case 'regex':
-        return 'Mode ahli: tulis pola ekspresi reguler (RegEx), contoh: \\w+#\\w+#\\w+';
+        return 'Untuk ahli: tulis ekspresi reguler (RegEx) & gunakan \$1, \$2 di balasan untuk menangkap grup.';
       default:
-        return 'Pesan persis sama dengan teks ini. Huruf besar dan spasi berlebih tidak berpengaruh.';
+        return 'Pesan persis sama dengan teks ini. Huruf besar, aksen, dan spasi berlebih tidak berpengaruh.';
     }
   }
 
   Future<void> _openMatchTypeSheet() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currentMt = _matchType == 'contains' ? 'pattern' : _matchType;
     final options = [
       {
         'value': 'exact',
@@ -141,21 +148,28 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
         'desc': 'Pesan persis sama dengan teks ini. Huruf besar, aksen, dan spasi berlebih tidak berpengaruh.',
       },
       {
-        'value': 'contains',
+        'value': 'similarity',
+        'symbol': '≈',
+        'title': 'Pencocokan kemiripan',
+        'desc': 'Juga mengenali salah ketik dan susunan kata lain dengan panjang serupa.',
+      },
+      {
+        'value': 'pattern',
         'symbol': '*',
-        'title': 'Pencocokan pola / mengandung',
-        'desc': 'Cocok dengan setiap pesan yang berisi kata kunci ini. Pisahkan banyak kata dengan koma.',
+        'title': 'Pencocokan pola',
+        'desc': 'Gunakan * untuk teks apa pun: *halo* cocok dengan setiap pesan yang berisi halo.',
       },
       {
         'value': 'regex',
         'symbol': '</>',
         'title': 'Pencocokan pola ahli (RegEx)',
-        'desc': 'Untuk ahli: tulis ekspresi reguler seperti \\w+#\\w+#\\w+ untuk format pendaftaran.',
+        'desc': 'Untuk ahli: tulis ekspresi reguler. Mendukung capturing group \$1, \$2 di balasan.',
       },
     ];
 
     final picked = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
@@ -190,7 +204,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
               const SizedBox(height: 14),
               ...options.map((opt) {
                 final val = opt['value']!;
-                final selected = _matchType == val;
+                final selected = currentMt == val;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: InkWell(

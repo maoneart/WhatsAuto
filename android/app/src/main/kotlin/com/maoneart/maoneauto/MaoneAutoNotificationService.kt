@@ -969,10 +969,50 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             fun resolveRuleMatchType(rule: JSONObject): String {
                 val mt = rule.optString("matchType", "").trim().lowercase()
+                if (mt == "contains") return "pattern"
                 if (mt.isNotEmpty()) return mt
                 val rawKw = rule.optString("incomingKeywords", "").trim()
                 if (rawKw == "*") return "all"
-                return if (rule.optBoolean("isExactMatch", true)) "exact" else "contains"
+                return if (rule.optBoolean("isExactMatch", true)) "exact" else "pattern"
+            }
+
+            fun levenshteinSimilarity(a: String, b: String): Double {
+                if (a == b) return 1.0
+                if (a.isEmpty() || b.isEmpty()) return 0.0
+                val m = a.length
+                val n = b.length
+                var prev = IntArray(n + 1) { it }
+                var curr = IntArray(n + 1)
+                for (i in 1..m) {
+                    curr[0] = i
+                    for (j in 1..n) {
+                        val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                        curr[j] = minOf(
+                            curr[j - 1] + 1,
+                            prev[j] + 1,
+                            prev[j - 1] + cost
+                        )
+                    }
+                    val tmp = prev
+                    prev = curr
+                    curr = tmp
+                }
+                val dist = prev[n]
+                return 1.0 - (dist.toDouble() / maxOf(m, n).toDouble())
+            }
+
+            fun matchesWildcardPattern(text: String, pattern: String): Boolean {
+                val p = pattern.trim().lowercase()
+                if (p.isEmpty()) return false
+                if (!p.contains("*")) {
+                    return text.contains(p) || matchesContains(normalizedMsg, paddedMsg, p)
+                }
+                val escaped = p.split("*").joinToString(".*") { Regex.escape(it) }
+                return try {
+                    Regex("^$escaped$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).matches(text)
+                } catch (_: Exception) {
+                    false
+                }
             }
 
             fun hasActiveSubRules(rule: JSONObject): Boolean {
@@ -983,22 +1023,27 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return false
             }
 
-            fun matchesRuleForType(rule: JSONObject, targetType: String): Boolean {
-                if (!rule.optBoolean("isEnabled", true)) return false
+            fun matchRuleWithGroups(rule: JSONObject, targetType: String): Pair<Boolean, List<String>> {
+                if (!rule.optBoolean("isEnabled", true)) return Pair(false, emptyList())
                 val mt = resolveRuleMatchType(rule)
-                if (mt != targetType) return false
+                if (mt != targetType) return Pair(false, emptyList())
                 val rawKeywords = rule.optString("incomingKeywords", "").trim()
-                if (rawKeywords.isEmpty()) return false
+                if (rawKeywords.isEmpty()) return Pair(false, emptyList())
                 return when (mt) {
-                    "all" -> true
+                    "all" -> Pair(true, emptyList())
                     "regex" -> try {
-                        Regex(rawKeywords, RegexOption.IGNORE_CASE).containsMatchIn(cleanMsg)
+                        val match = Regex(rawKeywords, RegexOption.IGNORE_CASE).find(cleanMsg)
+                        if (match != null) {
+                            Pair(true, match.groupValues)
+                        } else {
+                            Pair(false, emptyList())
+                        }
                     } catch (_: Exception) {
-                        false
+                        Pair(false, emptyList())
                     }
                     "exact" -> {
                         val keywordsList = parseKeywordList(rawKeywords)
-                        keywordsList.any { kw ->
+                        val ok = keywordsList.any { kw ->
                             val cleanKw = kw.replace(Regex("[ ?!.\\n]"), "")
                             kw != "*" && (
                                 kw == lowerCleanMsg ||
@@ -1006,17 +1051,35 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                                 (cleanKw.isNotEmpty() && cleanKw == compactMsg)
                             )
                         }
+                        Pair(ok, emptyList())
                     }
-                    else -> {
+                    "similarity" -> {
                         val keywordsList = parseKeywordList(rawKeywords)
-                        keywordsList.any { kw ->
-                            kw != "*" && (
-                                lowerCleanMsg.contains(kw) ||
-                                matchesContains(normalizedMsg, paddedMsg, kw)
-                            )
+                        val ok = keywordsList.any { kw ->
+                            if (kw == "*" || kw.isEmpty()) return@any false
+                            val simRaw = levenshteinSimilarity(lowerCleanMsg, kw)
+                            val simNorm = levenshteinSimilarity(normalizedMsg, kw.replace(Regex("[?!.\\n]"), "").trim())
+                            maxOf(simRaw, simNorm) >= 0.72
                         }
+                        Pair(ok, emptyList())
+                    }
+                    else -> { // "pattern" (dan "contains" legacy)
+                        val keywordsList = parseKeywordList(rawKeywords)
+                        val ok = keywordsList.any { kw ->
+                            kw != "*" && matchesWildcardPattern(lowerCleanMsg, kw)
+                        }
+                        Pair(ok, emptyList())
                     }
                 }
+            }
+
+            fun applyRegexGroups(template: String, groups: List<String>): String {
+                if (groups.size <= 1) return template
+                var out = template
+                for (g in groups.size - 1 downTo 1) {
+                    out = out.replace("$$g", groups[g])
+                }
+                return out
             }
 
             fun findSubRulesByPath(rootArray: JSONArray, path: String): JSONArray? {
@@ -1041,7 +1104,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return foundRule?.optJSONArray("subRules")
             }
 
-            fun executeMatchedRule(rule: JSONObject, newRulePath: String): String? {
+            fun executeMatchedRule(rule: JSONObject, newRulePath: String, regexGroups: List<String> = emptyList()): String? {
                 val hasSub = hasActiveSubRules(rule)
                 fun updateRuleSession() {
                     val ed = prefs.edit()
@@ -1055,7 +1118,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     ed.apply()
                 }
 
-                val rep = formatTags(rule.optString("replyMessage", ""), sender, cleanMsg)
+                val rep = formatTags(applyRegexGroups(rule.optString("replyMessage", ""), regexGroups), sender, cleanMsg)
                 if (rule.optBoolean("useMenuReply", false) && !hasSub) {
                     val targetProjId = rule.optString("targetMenuProjectId", "default_main").ifEmpty { "default_main" }
                     val targetNodes = getProjectNodes(targetProjId)
@@ -1100,7 +1163,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     for (k in 0 until extrasArr.length()) {
                         val extraRaw = extrasArr.optString(k, "").trim()
                         if (extraRaw.isNotEmpty()) {
-                            allParts.add(formatTags(extraRaw, sender, cleanMsg))
+                            allParts.add(formatTags(applyRegexGroups(extraRaw, regexGroups), sender, cleanMsg))
                         }
                     }
                 }
@@ -1108,14 +1171,19 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
 
             fun evaluateRuleArray(arr: JSONArray, parentPath: String, includeWildcard: Boolean): String? {
-                val order = if (includeWildcard) listOf("exact", "contains", "regex", "all") else listOf("exact", "contains", "regex")
+                val order = if (includeWildcard) {
+                    listOf("exact", "similarity", "pattern", "regex", "all")
+                } else {
+                    listOf("exact", "similarity", "pattern", "regex")
+                }
                 for (mt in order) {
                     for (i in 0 until arr.length()) {
                         val rule = arr.optJSONObject(i) ?: continue
-                        if (matchesRuleForType(rule, mt)) {
+                        val (matched, groups) = matchRuleWithGroups(rule, mt)
+                        if (matched) {
                             val ruleId = rule.optString("id", "r_$i")
                             val nextPath = if (parentPath.isBlank()) ruleId else "$parentPath/$ruleId"
-                            val res = executeMatchedRule(rule, nextPath)
+                            val res = executeMatchedRule(rule, nextPath, groups)
                             if (!res.isNullOrBlank()) return res
                         }
                     }
@@ -1317,9 +1385,10 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 try {
                     for (i in 0 until parsedRootRules.length()) {
                         val rule = parsedRootRules.optJSONObject(i) ?: continue
-                        if (matchesRuleForType(rule, "all")) {
+                        val (matched, groups) = matchRuleWithGroups(rule, "all")
+                        if (matched) {
                             val ruleId = rule.optString("id", "r_$i")
-                            val res = executeMatchedRule(rule, ruleId)
+                            val res = executeMatchedRule(rule, ruleId, groups)
                             if (!res.isNullOrBlank()) return res
                         }
                     }

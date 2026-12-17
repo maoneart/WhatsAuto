@@ -335,31 +335,90 @@ class AutoReplyEngine {
     // Persis WhatsAuto resmi: kata kunci selalu memiliki prioritas lebih tinggi daripada menu
     // =========================================================================
     // =========================================================================
-    // FASE 1: Mesin Aturan Terpadu (1 Perintah / Bercabang Multi-Level + Multi-Balasan)
+    // FASE 1: Mesin Aturan Terpadu (Exact / Kemiripan / Pola * / RegEx $1..$9 + Cabang + Multi-Balasan)
     // =========================================================================
-    bool matchesRuleType(KeywordReply rule, String targetType) {
-      if (!rule.isEnabled) return false;
-      final mt = rule.matchType.isNotEmpty
+    double levenshteinSimilarity(String a, String b) {
+      if (a == b) return 1.0;
+      if (a.isEmpty || b.isEmpty) return 0.0;
+      final m = a.length;
+      final n = b.length;
+      var prev = List<int>.generate(n + 1, (i) => i);
+      var curr = List<int>.filled(n + 1, 0);
+      for (int i = 1; i <= m; i++) {
+        curr[0] = i;
+        for (int j = 1; j <= n; j++) {
+          final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+          final ins = curr[j - 1] + 1;
+          final del = prev[j] + 1;
+          final sub = prev[j - 1] + cost;
+          curr[j] = ins < del ? (ins < sub ? ins : sub) : (del < sub ? del : sub);
+        }
+        final tmp = prev;
+        prev = curr;
+        curr = tmp;
+      }
+      final maxLen = m > n ? m : n;
+      return 1.0 - (prev[n] / maxLen);
+    }
+
+    bool matchesWildcardPattern(String text, String pattern) {
+      final p = pattern.trim().toLowerCase();
+      if (p.isEmpty) return false;
+      if (!p.contains('*')) {
+        return text.contains(p) || matchesContains(normalizedMsg, paddedMsg, p);
+      }
+      final escaped = p.split('*').map(RegExp.escape).join('.*');
+      try {
+        return RegExp('^$escaped\$', caseSensitive: false, dotAll: true).hasMatch(text);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    List<String>? matchRuleGroups(KeywordReply rule, String targetType) {
+      if (!rule.isEnabled) return null;
+      var mt = rule.matchType.isNotEmpty
           ? rule.matchType
           : (rule.incomingKeywords.trim() == '*'
               ? 'all'
-              : (rule.isExactMatch ? 'exact' : 'contains'));
-      if (mt != targetType) return false;
+              : (rule.isExactMatch ? 'exact' : 'pattern'));
+      if (mt == 'contains') mt = 'pattern';
+      if (mt != targetType) return null;
       final rawKw = rule.incomingKeywords.trim();
-      if (rawKw.isEmpty) return false;
-      if (mt == 'all') return true;
+      if (rawKw.isEmpty) return null;
+      if (mt == 'all') return const [];
       if (mt == 'regex') {
         try {
-          return RegExp(rawKw, caseSensitive: false).hasMatch(cleanMsg);
+          final m = RegExp(rawKw, caseSensitive: false).firstMatch(cleanMsg);
+          if (m == null) return null;
+          return List<String>.generate(m.groupCount + 1, (i) => m.group(i) ?? '');
         } catch (_) {
-          return false;
+          return null;
         }
       }
       final keywords = parseKeywordList(rawKw);
       if (mt == 'exact') {
-        return keywords.any((k) => k != '*' && (k == lowerMsg || k == normalizedMsg));
+        return keywords.any((k) => k != '*' && (k == lowerMsg || k == normalizedMsg)) ? const [] : null;
       }
-      return keywords.any((k) => k != '*' && (lowerMsg.contains(k) || matchesContains(normalizedMsg, paddedMsg, k)));
+      if (mt == 'similarity') {
+        final ok = keywords.any((k) {
+          if (k == '*' || k.isEmpty) return false;
+          final simRaw = levenshteinSimilarity(lowerMsg, k);
+          final simNorm = levenshteinSimilarity(normalizedMsg, k.replaceAll(RegExp(r'[?!.\n]'), '').trim());
+          return (simRaw > simNorm ? simRaw : simNorm) >= 0.72;
+        });
+        return ok ? const [] : null;
+      }
+      return keywords.any((k) => k != '*' && matchesWildcardPattern(lowerMsg, k)) ? const [] : null;
+    }
+
+    String applyRegexGroups(String template, List<String> groups) {
+      if (groups.length <= 1) return template;
+      var out = template;
+      for (int g = groups.length - 1; g >= 1; g--) {
+        out = out.replaceAll('\$$g', groups[g]);
+      }
+      return out;
     }
 
     List<KeywordReply>? findSubRulesForPath(String path) {
@@ -376,7 +435,7 @@ class AutoReplyEngine {
       return found?.subRules;
     }
 
-    String? runRule(KeywordReply rule, String nextPath) {
+    String? runRule(KeywordReply rule, String nextPath, List<String> groups) {
       final hasActiveSub = rule.subRules.any((s) => s.isEnabled);
       void syncSession() {
         _sessions[senderId] = 'idle';
@@ -397,7 +456,7 @@ class AutoReplyEngine {
         _sessions[senderId] = 'parent';
         _sessionRulePaths.remove(senderKey);
         final menuText = renderMenu('parent', customNodes: targetNodes);
-        final rep = applyTags(rule.replyMessage, senderId: senderId, incomingMessage: cleanMsg);
+        final rep = applyTags(applyRegexGroups(rule.replyMessage, groups), senderId: senderId, incomingMessage: cleanMsg);
         return (rep.trim().isEmpty || rep.trim() == 'Menu Balas') ? menuText : '$rep\n\n$menuText';
       }
       if (rule.useWebhook) {
@@ -410,19 +469,22 @@ class AutoReplyEngine {
       }
       syncSession();
       final parts = rule.allReplies
-          .map((t) => applyTags(t, senderId: senderId, incomingMessage: cleanMsg))
+          .map((t) => applyTags(applyRegexGroups(t, groups), senderId: senderId, incomingMessage: cleanMsg))
           .where((t) => t.trim().isNotEmpty)
           .toList();
       return parts.isEmpty ? null : parts.join(multiReplySeparator);
     }
 
     String? evalList(List<KeywordReply> rules, String parentPath, bool includeWildcard) {
-      final order = includeWildcard ? ['exact', 'contains', 'regex', 'all'] : ['exact', 'contains', 'regex'];
+      final order = includeWildcard
+          ? ['exact', 'similarity', 'pattern', 'regex', 'all']
+          : ['exact', 'similarity', 'pattern', 'regex'];
       for (final mt in order) {
         for (final rule in rules) {
-          if (matchesRuleType(rule, mt)) {
+          final groups = matchRuleGroups(rule, mt);
+          if (groups != null) {
             final nextPath = parentPath.isEmpty ? rule.id : '$parentPath/${rule.id}';
-            final res = runRule(rule, nextPath);
+            final res = runRule(rule, nextPath, groups);
             if (res != null && res.trim().isNotEmpty) return res;
           }
         }

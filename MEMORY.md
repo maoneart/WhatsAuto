@@ -903,6 +903,13 @@
   - `lib/screens/sub_rules_screen.dart`: Layar **Aturan lanjutan** dengan breadcrumb (`Aturan > !laporan > 1`), daftar cabang bercabang tak terbatas, dan tombol `+ Tambah aturan`.
   - `lib/screens/tools_tab.dart`: Menampung Balasan AI, Google Sheets, Webhook Server, Pesan Sambutan (1/5/12 Bulan), Aplikasi Terhubung, Catatan Cepat, dan Live Monitor & Log tanpa duplikasi.
 
+### 🎯 4 Mode Pencocokan Lengkap Ala AutoResponder (v1.1.1+70 - 17 Desember 2026)
+- `add_edit_keyword_reply_screen.dart`, `MaoneAutoNotificationService.kt`, & `auto_reply_engine.dart`:
+  1. **Pencocokan sama persis (`=`)** (`exact`)
+  2. **Pencocokan kemiripan (`≈`)** (`similarity`, algoritma Levenshtein ≥ 72% untuk salah ketik/typo)
+  3. **Pencocokan pola (`*`)** (`pattern`, wildcard `*halo*`, `halo*`, `*halo`, plus kompatibilitas `contains` lama)
+  4. **Pencocokan pola ahli (`</>`)** (`regex`, lengkap dengan capturing group `$1`, `$2`, ... di teks balasan)
+
 ---
 
 ## 📋 Active Tasks / Next Steps
