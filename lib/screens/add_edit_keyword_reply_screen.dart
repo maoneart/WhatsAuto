@@ -48,6 +48,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
 
   String? _googleEmail;
   bool _isGoogleBusy = false;
+  bool _isLoadingSheetTabs = false;
   List<String> _availableSheetTabs = [];
   String _sheetMatchType = 'exact';
   bool _sheetReverseMatch = false;
@@ -139,12 +140,102 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     }
   }
 
-  Future<void> _refreshSheetTabs(String sheetIdOrUrl) async {
+  Future<void> _refreshSheetTabs(String sheetIdOrUrl, {bool autoSelectFirst = false, bool showError = false}) async {
+    final id = GoogleSheetsAuthService.extractSpreadsheetId(sheetIdOrUrl);
+    if (id.isEmpty) return;
+    setState(() => _isLoadingSheetTabs = true);
     try {
-      final tabs = await GoogleSheetsAuthService.listSheetTabs(sheetIdOrUrl);
+      final tabs = await GoogleSheetsAuthService.listSheetTabs(id);
       if (!mounted) return;
-      setState(() => _availableSheetTabs = tabs);
-    } catch (_) {}
+      setState(() {
+        _availableSheetTabs = tabs;
+        if (autoSelectFirst && tabs.isNotEmpty) {
+          _sheetNameController.text = tabs.first;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (showError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingSheetTabs = false);
+    }
+  }
+
+  Future<void> _openSheetTabPicker() async {
+    final rawId = _sheetIdController.text.trim();
+    if (rawId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih atau tempel ID Spreadsheet terlebih dahulu.')),
+      );
+      return;
+    }
+    if (_availableSheetTabs.isEmpty) {
+      await _refreshSheetTabs(rawId, autoSelectFirst: false, showError: true);
+      if (!mounted || _availableSheetTabs.isEmpty) return;
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF232625) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white24 : Colors.black26,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Pilih Nama Sheet',
+              style: TextStyle(
+                color: isDark ? Colors.white : const Color(0xFF111815),
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ..._availableSheetTabs.map((tab) => ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.tab_rounded, color: AutoResponderPalette.accentGreen, size: 20),
+                  title: Text(
+                    tab,
+                    style: TextStyle(
+                      color: isDark ? Colors.white : const Color(0xFF111815),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  trailing: _sheetNameController.text.trim() == tab
+                      ? const Icon(Icons.check_rounded, color: AutoResponderPalette.accentGreen)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, tab),
+                )),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) {
+      setState(() => _sheetNameController.text = picked);
+    }
   }
 
   Future<void> _handleGoogleSignIn({bool switchAccount = false}) async {
@@ -308,11 +399,12 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     );
 
     if (chosen != null) {
-      setState(() => _sheetIdController.text = chosen.id);
-      await _refreshSheetTabs(chosen.id);
-      if (_availableSheetTabs.isNotEmpty && _sheetNameController.text.trim().isEmpty) {
-        setState(() => _sheetNameController.text = _availableSheetTabs.first);
-      }
+      setState(() {
+        _sheetIdController.text = chosen.id;
+        _sheetNameController.clear();
+        _availableSheetTabs = [];
+      });
+      await _refreshSheetTabs(chosen.id, autoSelectFirst: true, showError: true);
     }
   }
 
@@ -1714,6 +1806,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                           ),
                           child: TextField(
                             controller: _sheetIdController,
+                            onSubmitted: (v) => _refreshSheetTabs(v, autoSelectFirst: true, showError: true),
                             style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
                             decoration: InputDecoration(
                               hintText: 'Tempel URL atau ID Spreadsheet',
@@ -1765,14 +1858,21 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                           ),
                         ),
                       ),
-                      if (_availableSheetTabs.isNotEmpty)
-                        PopupMenuButton<String>(
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AutoResponderPalette.accentGreen),
-                          onSelected: (v) => setState(() => _sheetNameController.text = v),
-                          itemBuilder: (_) => _availableSheetTabs
-                              .map((t) => PopupMenuItem(value: t, child: Text(t)))
-                              .toList(),
-                        ),
+                      const SizedBox(width: 4),
+                      _isLoadingSheetTabs
+                          ? const Padding(
+                              padding: EdgeInsets.all(10),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AutoResponderPalette.accentGreen),
+                              ),
+                            )
+                          : IconButton(
+                              tooltip: 'Pilih Nama Sheet',
+                              icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AutoResponderPalette.accentGreen, size: 26),
+                              onPressed: _openSheetTabPicker,
+                            ),
                     ],
                   ),
                   const SizedBox(height: 12),

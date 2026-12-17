@@ -133,7 +133,9 @@ class GoogleSheetsAuthService {
     final sheetId = extractSpreadsheetId(rawSpreadsheetId);
     if (sheetId.isEmpty) return [];
     final token = await _getFreshAccessToken();
-    if (token == null || token.isEmpty) return [];
+    if (token == null || token.isEmpty) {
+      throw Exception('Belum login akun Google.');
+    }
 
     final uri = Uri.https(
       'sheets.googleapis.com',
@@ -143,9 +145,11 @@ class GoogleSheetsAuthService {
     final resp = await http.get(
       uri,
       headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 10));
+    ).timeout(const Duration(seconds: 12));
 
-    if (resp.statusCode != 200) return [];
+    if (resp.statusCode != 200) {
+      throw Exception('Gagal mengambil nama sheet (${resp.statusCode}). Pastikan Google Sheets API sudah aktif di Google Cloud.');
+    }
     final map = json.decode(resp.body) as Map<String, dynamic>;
     final sheets = (map['sheets'] as List<dynamic>? ?? []);
     return sheets
