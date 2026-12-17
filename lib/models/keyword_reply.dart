@@ -14,10 +14,14 @@ class KeywordReply {
   List<String> specificContacts; // Kontak tertentu (kosong = semua orang)
   List<String> ignoredContacts; // Kontak yang diabaikan (tidak pernah dibalas aturan ini)
   bool scheduleEnabled; // Hanya jika: Kapan (jadwal jam khusus per aturan)
+  bool scheduleAllDay; // Sepanjang hari
+  List<int> scheduleDays; // 1=Sen .. 7=Min
   String scheduleStart; // 'HH:mm'
   String scheduleEnd; // 'HH:mm'
+  List<String> phoneStates; // 'locked', 'charging', 'silent', 'dnd'
   int delaySeconds; // Hanya jika: Penundaan (detik)
   int cooldownMinutes; // Hanya jika: Jeda setelah membalas (menit)
+  String? jumpToRulePath; // Loncat ke aturan (path id seperti "ruleId" atau "ruleId/subId")
   bool sendEmailNotification; // Pemberitahuan Balasan: Kirim Email
   String? targetMenuProjectId; // ID proyek menu lama (jika ada)
   List<String> extraReplies; // Balasan tambahan ke-2, ke-3, dst. (kirim multi-chat dalam 1 perintah)
@@ -39,10 +43,14 @@ class KeywordReply {
     List<String>? specificContacts,
     List<String>? ignoredContacts,
     this.scheduleEnabled = false,
-    this.scheduleStart = '08:00',
+    this.scheduleAllDay = false,
+    List<int>? scheduleDays,
+    this.scheduleStart = '09:00',
     this.scheduleEnd = '17:00',
+    List<String>? phoneStates,
     this.delaySeconds = 0,
     this.cooldownMinutes = 0,
+    this.jumpToRulePath,
     this.sendEmailNotification = false,
     this.targetMenuProjectId,
     List<String>? extraReplies,
@@ -59,6 +67,8 @@ class KeywordReply {
                     : (useAiReply ? 'gemini' : 'text'))),
         specificContacts = specificContacts ?? [],
         ignoredContacts = ignoredContacts ?? [],
+        scheduleDays = scheduleDays ?? [1, 2, 3, 4, 5],
+        phoneStates = phoneStates ?? [],
         extraReplies = extraReplies ?? [],
         subRules = subRules ?? [];
 
@@ -85,10 +95,14 @@ class KeywordReply {
         if (specificContacts.isNotEmpty) 'specificContacts': specificContacts,
         if (ignoredContacts.isNotEmpty) 'ignoredContacts': ignoredContacts,
         'scheduleEnabled': scheduleEnabled,
+        'scheduleAllDay': scheduleAllDay,
+        'scheduleDays': scheduleDays,
         'scheduleStart': scheduleStart,
         'scheduleEnd': scheduleEnd,
+        if (phoneStates.isNotEmpty) 'phoneStates': phoneStates,
         'delaySeconds': delaySeconds,
         'cooldownMinutes': cooldownMinutes,
+        if (jumpToRulePath != null && jumpToRulePath!.isNotEmpty) 'jumpToRulePath': jumpToRulePath,
         'sendEmailNotification': sendEmailNotification,
         if (targetMenuProjectId != null) 'targetMenuProjectId': targetMenuProjectId,
         if (extraReplies.isNotEmpty) 'extraReplies': extraReplies,
@@ -140,10 +154,22 @@ class KeywordReply {
               .toList() ??
           [],
       scheduleEnabled: json['scheduleEnabled'] ?? false,
-      scheduleStart: (json['scheduleStart'] ?? '08:00').toString(),
+      scheduleAllDay: json['scheduleAllDay'] ?? false,
+      scheduleDays: (json['scheduleDays'] as List<dynamic>?)
+              ?.map((e) => int.tryParse(e.toString()) ?? 0)
+              .where((d) => d >= 1 && d <= 7)
+              .toList() ??
+          [1, 2, 3, 4, 5],
+      scheduleStart: (json['scheduleStart'] ?? '09:00').toString(),
       scheduleEnd: (json['scheduleEnd'] ?? '17:00').toString(),
+      phoneStates: (json['phoneStates'] as List<dynamic>?)
+              ?.map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          [],
       delaySeconds: (json['delaySeconds'] as num?)?.toInt() ?? 0,
       cooldownMinutes: (json['cooldownMinutes'] as num?)?.toInt() ?? 0,
+      jumpToRulePath: json['jumpToRulePath']?.toString(),
       sendEmailNotification: json['sendEmailNotification'] ?? false,
       targetMenuProjectId: json['targetMenuProjectId']?.toString(),
       extraReplies: parsedExtras,

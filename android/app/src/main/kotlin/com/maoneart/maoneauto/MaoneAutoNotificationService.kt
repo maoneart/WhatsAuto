@@ -1020,17 +1020,76 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return false
             }
 
+            fun isRulePhoneStateSatisfied(rule: JSONObject): Boolean {
+                if (isTestSimulation) return true
+                val states = rule.optJSONArray("phoneStates") ?: return true
+                if (states.length() == 0) return true
+                return try {
+                    for (i in 0 until states.length()) {
+                        when (states.optString(i, "").lowercase()) {
+                            "locked" -> {
+                                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                                val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                                val screenOff = pm != null && !pm.isInteractive
+                                val keyguardLocked = km != null && km.isKeyguardLocked
+                                if (!screenOff && !keyguardLocked) return false
+                            }
+                            "charging" -> {
+                                val intent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                                val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+                                val isCharging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                                    status == android.os.BatteryManager.BATTERY_STATUS_FULL
+                                if (!isCharging) return false
+                            }
+                            "silent" -> {
+                                val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                                val mode = am?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL
+                                if (mode != android.media.AudioManager.RINGER_MODE_SILENT &&
+                                    mode != android.media.AudioManager.RINGER_MODE_VIBRATE) return false
+                            }
+                            "dnd" -> {
+                                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && nm != null) {
+                                    if (nm.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_ALL) {
+                                        return false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    true
+                } catch (_: Exception) {
+                    true
+                }
+            }
+
             fun isRuleWithinTimeWindow(rule: JSONObject): Boolean {
+                if (!isRulePhoneStateSatisfied(rule)) return false
                 if (!rule.optBoolean("scheduleEnabled", false)) return true
                 return try {
-                    val startStr = rule.optString("scheduleStart", "08:00")
+                    val cal = Calendar.getInstance()
+                    val dow = cal.get(Calendar.DAY_OF_WEEK)
+                    val isoDay = if (dow == Calendar.SUNDAY) 7 else dow - 1
+                    val daysArr = rule.optJSONArray("scheduleDays")
+                    if (daysArr != null && daysArr.length() > 0) {
+                        var dayOk = false
+                        for (i in 0 until daysArr.length()) {
+                            if (daysArr.optInt(i) == isoDay) {
+                                dayOk = true
+                                break
+                            }
+                        }
+                        if (!dayOk) return false
+                    }
+                    if (rule.optBoolean("scheduleAllDay", false)) return true
+
+                    val startStr = rule.optString("scheduleStart", "09:00")
                     val endStr = rule.optString("scheduleEnd", "17:00")
                     val sp = startStr.split(":")
                     val ep = endStr.split(":")
                     if (sp.size != 2 || ep.size != 2) return true
                     val startMin = sp[0].toInt() * 60 + sp[1].toInt()
                     val endMin = ep[0].toInt() * 60 + ep[1].toInt()
-                    val cal = Calendar.getInstance()
                     val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
                     if (startMin <= endMin) nowMin in startMin..endMin else (nowMin >= startMin || nowMin <= endMin)
                 } catch (_: Exception) {
@@ -1155,7 +1214,10 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     val ed = prefs.edit()
                         .putString(sessionPrefKey, "idle")
                         .remove(sessionProjectPrefKey)
-                    if (hasSub) {
+                    val jumpPath = rule.optString("jumpToRulePath", "").trim()
+                    if (jumpPath.isNotEmpty()) {
+                        ed.putString(sessionRulePathKey, jumpPath)
+                    } else if (hasSub) {
                         ed.putString(sessionRulePathKey, newRulePath)
                     } else {
                         ed.remove(sessionRulePathKey)

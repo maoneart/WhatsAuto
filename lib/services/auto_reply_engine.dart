@@ -389,16 +389,21 @@ class AutoReplyEngine {
       if (rule.ignoredContacts.isNotEmpty && _isSenderInList(senderId, rule.ignoredContacts)) return null;
       if (rule.specificContacts.isNotEmpty && !_isSenderInList(senderId, rule.specificContacts)) return null;
       if (rule.scheduleEnabled) {
-        final sp = rule.scheduleStart.split(':');
-        final ep = rule.scheduleEnd.split(':');
-        if (sp.length == 2 && ep.length == 2) {
-          final startMin = (int.tryParse(sp[0]) ?? 0) * 60 + (int.tryParse(sp[1]) ?? 0);
-          final endMin = (int.tryParse(ep[0]) ?? 23) * 60 + (int.tryParse(ep[1]) ?? 59);
-          final nowMin = now.hour * 60 + now.minute;
-          final inside = startMin <= endMin
-              ? (nowMin >= startMin && nowMin <= endMin)
-              : (nowMin >= startMin || nowMin <= endMin);
-          if (!inside) return null;
+        if (rule.scheduleDays.isNotEmpty && !rule.scheduleDays.contains(now.weekday)) {
+          return null;
+        }
+        if (!rule.scheduleAllDay) {
+          final sp = rule.scheduleStart.split(':');
+          final ep = rule.scheduleEnd.split(':');
+          if (sp.length == 2 && ep.length == 2) {
+            final startMin = (int.tryParse(sp[0]) ?? 0) * 60 + (int.tryParse(sp[1]) ?? 0);
+            final endMin = (int.tryParse(ep[0]) ?? 23) * 60 + (int.tryParse(ep[1]) ?? 59);
+            final nowMin = now.hour * 60 + now.minute;
+            final inside = startMin <= endMin
+                ? (nowMin >= startMin && nowMin <= endMin)
+                : (nowMin >= startMin || nowMin <= endMin);
+            if (!inside) return null;
+          }
         }
       }
       final rawKw = rule.incomingKeywords.trim();
@@ -457,7 +462,10 @@ class AutoReplyEngine {
       void syncSession() {
         _sessions[senderId] = 'idle';
         _sessionProjects.remove(senderId);
-        if (hasActiveSub) {
+        final jumpPath = rule.jumpToRulePath?.trim() ?? '';
+        if (jumpPath.isNotEmpty) {
+          _sessionRulePaths[senderKey] = jumpPath;
+        } else if (hasActiveSub) {
           _sessionRulePaths[senderKey] = nextPath;
         } else {
           _sessionRulePaths.remove(senderKey);

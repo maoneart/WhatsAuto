@@ -1,9 +1,24 @@
 import 'package:flutter/material.dart';
 import '../models/keyword_reply.dart';
+import '../services/storage_service.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/autoresponder_rule_card.dart';
 import '../widgets/glassmorphism_modal.dart';
 import 'add_edit_keyword_reply_screen.dart';
+
+class _FlatRuleNode {
+  final KeywordReply rule;
+  final String path;
+  final int depth;
+  final int number;
+
+  _FlatRuleNode({
+    required this.rule,
+    required this.path,
+    required this.depth,
+    required this.number,
+  });
+}
 
 class SubRulesScreen extends StatefulWidget {
   final KeywordReply parentRule;
@@ -21,11 +36,232 @@ class SubRulesScreen extends StatefulWidget {
 
 class _SubRulesScreenState extends State<SubRulesScreen> {
   late List<KeywordReply> _subRules;
+  String? _jumpToRulePath;
+  int _activeTab = 0; // 0: Aturan lanjutan, 1: Loncat ke aturan
+  List<_FlatRuleNode> _allFlatRules = [];
 
   @override
   void initState() {
     super.initState();
     _subRules = List<KeywordReply>.from(widget.parentRule.subRules);
+    _jumpToRulePath = widget.parentRule.jumpToRulePath;
+    if (_jumpToRulePath != null && _jumpToRulePath!.isNotEmpty && _subRules.isEmpty) {
+      _activeTab = 1;
+    }
+    _loadAllRulesTree();
+  }
+
+  Future<void> _loadAllRulesTree() async {
+    final roots = await StorageService.loadKeywordReplies();
+    final flat = <_FlatRuleNode>[];
+    int counter = 0;
+
+    void walk(List<KeywordReply> list, String parentPath, int depth) {
+      for (final r in list) {
+        counter++;
+        final path = parentPath.isEmpty ? r.id : '$parentPath/${r.id}';
+        flat.add(_FlatRuleNode(rule: r, path: path, depth: depth, number: counter));
+        if (r.subRules.isNotEmpty) {
+          walk(r.subRules, path, depth + 1);
+        }
+      }
+    }
+
+    walk(roots, '', 0);
+    if (!mounted) return;
+    setState(() => _allFlatRules = flat);
+  }
+
+  String _selectedJumpLabel() {
+    if (_jumpToRulePath == null || _jumpToRulePath!.isEmpty) return 'Pilih aturan';
+    final match = _allFlatRules.where((n) => n.path == _jumpToRulePath).toList();
+    if (match.isNotEmpty) {
+      final r = match.first.rule;
+      final kw = r.matchType == 'all' || r.incomingKeywords.trim() == '*'
+          ? 'Semua pesan'
+          : r.incomingKeywords.trim();
+      return 'Aturan ${match.first.number} · $kw';
+    }
+    return 'Aturan terpilih';
+  }
+
+  Future<void> _openJumpPickerDialog() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    String query = '';
+
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final q = query.trim().toLowerCase();
+            final filtered = q.isEmpty
+                ? _allFlatRules
+                : _allFlatRules.where((n) {
+                    return n.rule.incomingKeywords.toLowerCase().contains(q) ||
+                        n.rule.replyMessage.toLowerCase().contains(q) ||
+                        'aturan ${n.number}'.contains(q) ||
+                        n.rule.id.toLowerCase().contains(q);
+                  }).toList();
+
+            return Dialog(
+              backgroundColor: isDark ? const Color(0xFF282B2A) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.72),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Loncat ke aturan',
+                        style: TextStyle(
+                          color: isDark ? Colors.white : const Color(0xFF111815),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        onChanged: (v) => setDialogState(() => query = v),
+                        style: TextStyle(color: isDark ? Colors.white : const Color(0xFF111815), fontSize: 14.5),
+                        decoration: InputDecoration(
+                          hintText: 'Teks atau ID',
+                          hintStyle: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
+                          prefixIcon: Icon(Icons.search_rounded, color: isDark ? Colors.white54 : Colors.black45),
+                          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: isDark ? Colors.white24 : Colors.black26),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: AutoResponderPalette.accentGreen, width: 1.5),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: filtered.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'Belum ada aturan lain yang tersimpan.',
+                                  style: TextStyle(color: isDark ? Colors.white54 : Colors.black54, fontSize: 13.5),
+                                ),
+                              )
+                            : ListView.builder(
+                                itemCount: filtered.length,
+                                itemBuilder: (_, i) {
+                                  final node = filtered[i];
+                                  final isSelf = node.rule.id == widget.parentRule.id;
+                                  final isSelected = node.path == _jumpToRulePath;
+                                  final kw = node.rule.matchType == 'all' || node.rule.incomingKeywords.trim() == '*'
+                                      ? 'Semua pesan'
+                                      : node.rule.incomingKeywords.trim();
+                                  final replySnippet = node.rule.replyMessage.replaceAll('\n', ' ').trim();
+
+                                  return InkWell(
+                                    onTap: isSelf ? null : () => Navigator.pop(ctx, node.path),
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      padding: EdgeInsets.fromLTRB(
+                                        8.0 + (node.depth * 18.0).clamp(0.0, 72.0),
+                                        10,
+                                        8,
+                                        10,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? AutoResponderPalette.accentGreen.withOpacity(0.12)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  kw,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: isSelf
+                                                        ? (isDark ? Colors.white38 : Colors.black38)
+                                                        : (isDark ? Colors.white : const Color(0xFF111815)),
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14.5,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  'Aturan ${node.number} · $replySnippet',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: isDark ? Colors.white54 : Colors.black54,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (isSelf)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: isDark ? AutoResponderPalette.pillBgDark : AutoResponderPalette.pillBgLight,
+                                                borderRadius: BorderRadius.circular(8),
+                                              ),
+                                              child: const Text(
+                                                'Aturan ini',
+                                                style: TextStyle(
+                                                  color: AutoResponderPalette.accentGreen,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text(
+                            'BATAL',
+                            style: TextStyle(
+                              color: AutoResponderPalette.accentGreen,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (picked != null) {
+      setState(() {
+        _jumpToRulePath = picked;
+        widget.parentRule.jumpToRulePath = picked;
+      });
+    }
   }
 
   Future<void> _addSubRule() async {
@@ -117,6 +353,8 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final headerColor = isDark ? AutoResponderPalette.headerDark : AutoResponderPalette.headerLight;
     final panelBg = isDark ? const Color(0xFF040706) : Colors.white;
+    final tabBg = isDark ? const Color(0xFF141A17) : const Color(0xFFF3F6F4);
+    final borderColor = isDark ? AutoResponderPalette.borderDark : AutoResponderPalette.borderLight;
     final subTitleColor = Colors.white.withOpacity(0.78);
 
     return Scaffold(
@@ -133,11 +371,7 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
           children: [
             const Text(
               'Aturan lanjutan',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
+              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
             ),
             Text(
               widget.parentRule.incomingKeywords.trim().isEmpty
@@ -162,10 +396,7 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
                 ),
-                child: const Text(
-                  'Selesai',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
+                child: const Text('Selesai', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               ),
             ),
           ),
@@ -174,7 +405,7 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Breadcrumb: Aturan > !laporan > 1 (persis Screenshot 3)
+          // Breadcrumb: Aturan > !laporan > 1
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
             child: SingleChildScrollView(
@@ -190,9 +421,7 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
                     Text(
                       widget.breadcrumb[i],
                       style: TextStyle(
-                        color: i == widget.breadcrumb.length - 1
-                            ? Colors.white
-                            : Colors.white.withOpacity(0.75),
+                        color: i == widget.breadcrumb.length - 1 ? Colors.white : Colors.white.withOpacity(0.75),
                         fontSize: 13.5,
                         fontWeight: i == widget.breadcrumb.length - 1 ? FontWeight.w700 : FontWeight.w500,
                       ),
@@ -203,11 +432,11 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
             ),
           ),
 
-          // Container Utama Panel Gelap Membulat (persis Screenshot 3)
+          // Panel Utama
           Expanded(
             child: Container(
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-              padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
               decoration: BoxDecoration(
                 color: panelBg,
                 borderRadius: BorderRadius.circular(24),
@@ -215,111 +444,220 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Info header
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Aturan yang Anda tambahkan di sini hanya membalas setelah aturan ini membalas, seperti pilihan pada sebuah menu.',
-                          style: TextStyle(
-                            color: isDark ? Colors.white70 : const Color(0xFF475750),
-                            fontSize: 12.8,
-                            height: 1.4,
-                          ),
+                  // Segmented Tab: Aturan lanjutan | Loncat ke aturan (persis Screenshot 214107 & 214153)
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(color: tabBg, borderRadius: BorderRadius.circular(14)),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _segBtn('Aturan lanjutan', _activeTab == 0, isDark, () {
+                            setState(() => _activeTab = 0);
+                          }),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Icon(Icons.info_outline_rounded, color: AutoResponderPalette.accentGreen, size: 20),
-                    ],
+                        Expanded(
+                          child: _segBtn('Loncat ke aturan', _activeTab == 1, isDark, () {
+                            setState(() => _activeTab = 1);
+                          }),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
 
-                  // Daftar Sub-Aturan
-                  Expanded(
-                    child: _subRules.isEmpty
-                        ? Center(
-                            child: Column(
+                  if (_activeTab == 0) ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Aturan yang Anda tambahkan di sini hanya membalas setelah aturan ini membalas, seperti pilihan pada sebuah menu.',
+                            style: TextStyle(
+                              color: isDark ? Colors.white70 : const Color(0xFF475750),
+                              fontSize: 12.8,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.info_outline_rounded, color: AutoResponderPalette.accentGreen, size: 20),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Expanded(
+                      child: _subRules.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.account_tree_outlined,
+                                    size: 42,
+                                    color: isDark ? Colors.white24 : Colors.black26,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    'Belum ada aturan lanjutan (cabang)',
+                                    style: TextStyle(
+                                      color: isDark ? Colors.white54 : Colors.black54,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Tambahkan opsi seperti "1", "2", atau kata kunci lanjutan.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: isDark ? Colors.white38 : Colors.black45,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: _subRules.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              itemBuilder: (_, idx) {
+                                final sub = _subRules[idx];
+                                return AutoResponderRuleCard(
+                                  rule: sub,
+                                  isDark: isDark,
+                                  onTap: () => _editSubRule(idx),
+                                  onOpenSubRules: () => _openNestedSubRules(idx),
+                                  onToggle: (val) {
+                                    setState(() {
+                                      sub.isEnabled = val;
+                                      widget.parentRule.subRules = List<KeywordReply>.from(_subRules);
+                                    });
+                                  },
+                                  onLongPress: () => _confirmDelete(idx),
+                                );
+                              },
+                            ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: OutlinedButton.icon(
+                        onPressed: _addSubRule,
+                        icon: const Icon(Icons.add_rounded, color: AutoResponderPalette.accentGreen),
+                        label: const Text(
+                          'Tambah aturan',
+                          style: TextStyle(
+                            color: AutoResponderPalette.accentGreen,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: borderColor),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    // Tab Loncat ke aturan (persis Screenshot 214153 & 214117)
+                    Row(
+                      children: [
+                        InkWell(
+                          onTap: _openJumpPickerDialog,
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: tabBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.account_tree_outlined,
-                                  size: 42,
-                                  color: isDark ? Colors.white24 : Colors.black26,
-                                ),
-                                const SizedBox(height: 10),
                                 Text(
-                                  'Belum ada aturan lanjutan (cabang)',
-                                  style: TextStyle(
-                                    color: isDark ? Colors.white54 : Colors.black54,
+                                  _selectedJumpLabel(),
+                                  style: const TextStyle(
+                                    color: AutoResponderPalette.accentGreen,
+                                    fontWeight: FontWeight.w700,
                                     fontSize: 14,
-                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Tambahkan opsi seperti "1", "2", atau kata kunci lanjutan.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: isDark ? Colors.white38 : Colors.black45,
-                                    fontSize: 12.5,
-                                  ),
+                                const SizedBox(width: 6),
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: AutoResponderPalette.accentGreen,
+                                  size: 20,
                                 ),
                               ],
                             ),
-                          )
-                        : ListView.separated(
-                            itemCount: _subRules.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 10),
-                            itemBuilder: (_, idx) {
-                              final sub = _subRules[idx];
-                              return AutoResponderRuleCard(
-                                rule: sub,
-                                isDark: isDark,
-                                onTap: () => _editSubRule(idx),
-                                onOpenSubRules: () => _openNestedSubRules(idx),
-                                onToggle: (val) {
-                                  setState(() {
-                                    sub.isEnabled = val;
-                                    widget.parentRule.subRules = List<KeywordReply>.from(_subRules);
-                                  });
-                                },
-                                onLongPress: () => _confirmDelete(idx),
-                              );
+                          ),
+                        ),
+                        if (_jumpToRulePath != null && _jumpToRulePath!.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Hapus loncatan',
+                            icon: Icon(Icons.close_rounded, color: isDark ? Colors.white60 : Colors.black54),
+                            onPressed: () {
+                              setState(() {
+                                _jumpToRulePath = null;
+                                widget.parentRule.jumpToRulePath = null;
+                              });
                             },
                           ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // Tombol "+ Tambah aturan" persis Screenshot 3
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: _addSubRule,
-                      icon: const Icon(Icons.add_rounded, color: AutoResponderPalette.accentGreen),
-                      label: const Text(
-                        'Tambah aturan',
-                        style: TextStyle(
-                          color: AutoResponderPalette.accentGreen,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14.5,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(
-                          color: isDark ? AutoResponderPalette.borderDark : AutoResponderPalette.borderLight,
-                        ),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
+                        ],
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 14),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Setelah balasan aturan ini, aturan lanjutan dari aturan yang dipilih yang membalas. Aturan yang dipilih itu sendiri tidak mengirim apa pun.',
+                            style: TextStyle(
+                              color: isDark ? Colors.white70 : const Color(0xFF475750),
+                              fontSize: 12.8,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.info_outline_rounded, color: AutoResponderPalette.accentGreen, size: 20),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _segBtn(String label, bool selected, bool isDark, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(11),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected
+              ? (isDark ? const Color(0xFF0E4A31) : AutoResponderPalette.headerLight)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.white : (isDark ? Colors.white60 : Colors.black54),
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 13.5,
+          ),
+        ),
       ),
     );
   }

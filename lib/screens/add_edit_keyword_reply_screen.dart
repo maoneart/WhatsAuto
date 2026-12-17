@@ -4,6 +4,7 @@ import '../models/keyword_reply.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/autoresponder_rule_card.dart';
 import '../widgets/glassmorphism_modal.dart';
+import 'rule_when_screen.dart';
 import 'rule_who_screen.dart';
 import 'sub_rules_screen.dart';
 
@@ -38,10 +39,14 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
   List<String> _specificContacts = [];
   List<String> _ignoredContacts = [];
   bool _scheduleEnabled = false;
-  String _scheduleStart = '08:00';
+  bool _scheduleAllDay = false;
+  List<int> _scheduleDays = [1, 2, 3, 4, 5];
+  String _scheduleStart = '09:00';
   String _scheduleEnd = '17:00';
+  List<String> _phoneStates = [];
   int _delaySeconds = 0;
   int _cooldownMinutes = 0;
+  String? _jumpToRulePath;
   late List<KeywordReply> _subRules;
   late String _ruleId;
 
@@ -67,10 +72,14 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       _specificContacts = List<String>.from(r.specificContacts);
       _ignoredContacts = List<String>.from(r.ignoredContacts);
       _scheduleEnabled = r.scheduleEnabled;
+      _scheduleAllDay = r.scheduleAllDay;
+      _scheduleDays = List<int>.from(r.scheduleDays);
       _scheduleStart = r.scheduleStart;
       _scheduleEnd = r.scheduleEnd;
+      _phoneStates = List<String>.from(r.phoneStates);
       _delaySeconds = r.delaySeconds;
       _cooldownMinutes = r.cooldownMinutes;
+      _jumpToRulePath = r.jumpToRulePath;
 
       final firstText = _replySource != 'text' ? '' : r.replyMessage;
       _replyControllers.add(TextEditingController(text: firstText));
@@ -404,6 +413,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       replyMessage: _replyControllers.first.text.trim(),
       matchType: _matchType,
       isExactMatch: _matchType == 'exact',
+      jumpToRulePath: _jumpToRulePath,
       subRules: _subRules,
     );
     await Navigator.of(context).push(
@@ -419,6 +429,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     );
     setState(() {
       _subRules = List<KeywordReply>.from(tempRule.subRules);
+      _jumpToRulePath = tempRule.jumpToRulePath;
     });
   }
 
@@ -669,10 +680,14 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       specificContacts: List<String>.from(_specificContacts),
       ignoredContacts: List<String>.from(_ignoredContacts),
       scheduleEnabled: _scheduleEnabled,
+      scheduleAllDay: _scheduleAllDay,
+      scheduleDays: List<int>.from(_scheduleDays),
       scheduleStart: _scheduleStart,
       scheduleEnd: _scheduleEnd,
+      phoneStates: List<String>.from(_phoneStates),
       delaySeconds: _delaySeconds,
       cooldownMinutes: _cooldownMinutes,
+      jumpToRulePath: _jumpToRulePath,
       extraReplies: extras,
       subRules: _subRules,
     );
@@ -698,7 +713,21 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     return '$mins menit';
   }
 
+  String _whenLabel() {
+    final parts = <String>[];
+    if (_scheduleEnabled) {
+      parts.add(_scheduleAllDay ? 'Sepanjang hari' : '$_scheduleStart – $_scheduleEnd');
+    }
+    if (_phoneStates.isNotEmpty) {
+      parts.add('${_phoneStates.length} kondisi');
+    }
+    return parts.isEmpty ? 'Selalu' : parts.join(' · ');
+  }
+
   String _subRulesPreview() {
+    if (_jumpToRulePath != null && _jumpToRulePath!.isNotEmpty) {
+      return 'Loncat aturan';
+    }
     if (_subRules.isEmpty) return 'Nonaktif';
     final labels = _subRules
         .take(3)
@@ -728,123 +757,30 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     }
   }
 
-  TimeOfDay _parseTod(String hhmm) {
-    final parts = hhmm.split(':');
-    final h = int.tryParse(parts.isNotEmpty ? parts[0] : '8') ?? 8;
-    final m = int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0;
-    return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
-  }
-
-  String _fmtTod(TimeOfDay t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
   Future<void> _pickSchedule() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    bool enabled = _scheduleEnabled;
-    String start = _scheduleStart;
-    String end = _scheduleEnd;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Container(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF232625) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black26,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Kapan aturan aktif?',
-                      style: TextStyle(
-                        color: isDark ? Colors.white : const Color(0xFF111815),
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  CupertinoSwitch(
-                    value: enabled,
-                    activeTrackColor: AutoResponderPalette.accentGreen,
-                    onChanged: (v) => setModalState(() => enabled = v),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                enabled ? 'Hanya aktif pada jam yang ditentukan.' : 'Selalu aktif 24 jam.',
-                style: TextStyle(color: isDark ? Colors.white60 : Colors.black54, fontSize: 12.5),
-              ),
-              if (enabled) ...[
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final t = await showTimePicker(context: ctx, initialTime: _parseTod(start));
-                          if (t != null) setModalState(() => start = _fmtTod(t));
-                        },
-                        child: Text('Mulai: $start', style: const TextStyle(color: AutoResponderPalette.accentGreen)),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final t = await showTimePicker(context: ctx, initialTime: _parseTod(end));
-                          if (t != null) setModalState(() => end = _fmtTod(t));
-                        },
-                        child: Text('Selesai: $end', style: const TextStyle(color: AutoResponderPalette.accentGreen)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: ElevatedButton(
-                  onPressed: () {
-                    setState(() {
-                      _scheduleEnabled = enabled;
-                      _scheduleStart = start;
-                      _scheduleEnd = end;
-                    });
-                    Navigator.pop(ctx);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AutoResponderPalette.accentGreen,
-                    foregroundColor: const Color(0xFF062112),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Terapkan', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
+    final res = await Navigator.of(context).push<RuleWhenResult>(
+      MaterialPageRoute(
+        builder: (_) => RuleWhenScreen(
+          ruleTitle: widget.existingRule != null ? 'Aturan ${widget.ruleNumber}' : 'Aturan Baru',
+          initialEnabled: _scheduleEnabled,
+          initialAllDay: _scheduleAllDay,
+          initialDays: _scheduleDays,
+          initialStart: _scheduleStart,
+          initialEnd: _scheduleEnd,
+          initialPhoneStates: _phoneStates,
         ),
       ),
     );
+    if (res != null) {
+      setState(() {
+        _scheduleEnabled = res.scheduleEnabled;
+        _scheduleAllDay = res.scheduleAllDay;
+        _scheduleDays = res.scheduleDays;
+        _scheduleStart = res.scheduleStart;
+        _scheduleEnd = res.scheduleEnd;
+        _phoneStates = res.phoneStates;
+      });
+    }
   }
 
   Future<void> _pickDelay() async {
@@ -984,10 +920,14 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       specificContacts: List<String>.from(_specificContacts),
       ignoredContacts: List<String>.from(_ignoredContacts),
       scheduleEnabled: _scheduleEnabled,
+      scheduleAllDay: _scheduleAllDay,
+      scheduleDays: List<int>.from(_scheduleDays),
       scheduleStart: _scheduleStart,
       scheduleEnd: _scheduleEnd,
+      phoneStates: List<String>.from(_phoneStates),
       delaySeconds: _delaySeconds,
       cooldownMinutes: _cooldownMinutes,
+      jumpToRulePath: _jumpToRulePath,
       extraReplies: _replySource == 'text' && nonEmptyReplies.length > 1
           ? nonEmptyReplies.sublist(1)
           : <String>[],
@@ -1437,7 +1377,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                 _conditionRow(
                   icon: Icons.schedule_rounded,
                   label: 'Kapan',
-                  value: _scheduleEnabled ? '$_scheduleStart – $_scheduleEnd' : 'Selalu',
+                  value: _whenLabel(),
                   onTap: _pickSchedule,
                 ),
                 _conditionDivider(),
@@ -1459,7 +1399,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                   icon: Icons.subdirectory_arrow_right_rounded,
                   label: 'Aturan lanjutan',
                   value: _subRulesPreview(),
-                  highlightValue: _subRules.isNotEmpty,
+                  highlightValue: _subRules.isNotEmpty || (_jumpToRulePath != null && _jumpToRulePath!.isNotEmpty),
                   onTap: _openSubRulesEditor,
                 ),
               ],

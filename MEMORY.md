@@ -921,6 +921,11 @@
 - **Navbar Bawah Dirampingkan**: Tab **Kontak** dihapus dari `main_navigation_screen.dart` (kini 2 tab bersih: **Beranda** & **Alat**) karena filter kontak sudah menyatu di layar **Siapa** tiap aturan.
 - **Engine Native & Simulator**: Semua kondisi *Siapa* (scope + whitelist/blacklist via nama & JID), *Kapan*, *Penundaan*, *Jeda*, dan 6 sumber balasan (termasuk `ignore` menghentikan evaluasi aturan di bawahnya) aktif penuh di `MaoneAutoNotificationService.kt` dan `auto_reply_engine.dart`.
 
+### ⏱️ Layar "Kapan" Lengkap + Kondisi Ponsel & "Loncat ke aturan" (v1.1.3+72 - 17 Desember 2026)
+- `lib/screens/rule_when_screen.dart`: Layar **Kapan** persis referensi AutoResponder (*Selalu / Atur waktu*, *Sepanjang hari*, 7 lingkaran hari `S S R K J S M`, kotak jam mulai–selesai, dan kondisi ponsel *Terkunci/layar mati*, *Mengisi daya*, *Senyap*, *Jangan Ganggu*).
+- `lib/screens/sub_rules_screen.dart`: Menambahkan tab **Loncat ke aturan** + dialog pohon pencarian berindentasi (`Teks atau ID`, badge `Aturan ini`) untuk melompatkan sesi cabang ke aturan lain.
+- `MaoneAutoNotificationService.kt` & `auto_reply_engine.dart`: Menghidupkan pengecekan `scheduleDays`, `scheduleAllDay`, `phoneStates` (via `PowerManager`/`KeyguardManager`/`BatteryManager`/`AudioManager`/`NotificationManager`), dan `jumpToRulePath`.
+
 ---
 
 ## 📋 Active Tasks / Next Steps
