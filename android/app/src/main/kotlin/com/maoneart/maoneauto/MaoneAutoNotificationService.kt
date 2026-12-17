@@ -60,6 +60,20 @@ class MaoneAutoNotificationService : NotificationListenerService() {
     private val processedKeys = mutableMapOf<String, Long>()
     private val lastReplyPerSender = mutableMapOf<String, Long>()
     private val recentSentReplies = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var contactDb: ContactHistoryDb? = null
+
+    private fun getDb(): ContactHistoryDb? {
+        if (contactDb != null) return contactDb
+        return try {
+            val db = ContactHistoryDb.getInstance(applicationContext)
+            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            db.migrateFromPrefsIfNeeded(prefs)
+            contactDb = db
+            db
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -68,7 +82,8 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             val policy = android.os.StrictMode.ThreadPolicy.Builder().permitAll().build()
             android.os.StrictMode.setThreadPolicy(policy)
         } catch (_: Exception) {}
-        ServiceLogManager.log("🚀 Service onCreate() diinisialisasi")
+        getDb()
+        ServiceLogManager.log("🚀 Service onCreate() diinisialisasi (SQLite Contact DB aktif)")
     }
 
     override fun onDestroy() {
@@ -117,44 +132,13 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             // 1. Abaikan notifikasi sistem atau ongoing event (panggilan telepon, backup, uploading)
             if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
-            // 2. Baca pengaturan dari Flutter SharedPreferences
+            // 2. Baca pengaturan dari Flutter SharedPreferences & siapkan SQLite DB
             val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val isEnabled = prefs.getBoolean("flutter.is_auto_reply_enabled", false)
-            if (!isEnabled) {
-                ServiceLogManager.log("⏸️ Abaikan: Balasan Otomatis sedang MATI di sakelar aplikasi")
-                return
-            }
-            if ((prefs.getString("flutter.reply_time_mode", "instantly") ?: "instantly") == "pause") {
-                ServiceLogManager.log("⏸️ Abaikan: Mode Jeda (Pause) sedang aktif")
-                return
-            }
-            if (!isWithinActiveSchedule(prefs)) {
-                ServiceLogManager.log("🕒 Abaikan: Di luar jadwal aktif bot")
-                return
-            }
-
-            // 2a. Filter Aplikasi yang Didukung (Supported Apps)
-            val supportedAppsJson = prefs.getString("flutter.supported_apps", null)
-            if (!supportedAppsJson.isNullOrEmpty()) {
-                try {
-                    val supportedAppsObj = JSONObject(supportedAppsJson)
-                    val isAppAllowed = when (packageName) {
-                        "com.whatsapp" -> supportedAppsObj.optBoolean("WhatsApp", true)
-                        "com.whatsapp.w4b" -> supportedAppsObj.optBoolean("WhatsApp Business", true)
-                        "org.telegram.messenger" -> supportedAppsObj.optBoolean("Telegram", false)
-                        "com.facebook.orca" -> supportedAppsObj.optBoolean("Messenger", false)
-                        else -> true
-                    }
-                    if (!isAppAllowed) {
-                        ServiceLogManager.log("⏸️ Abaikan: Aplikasi $packageName dinonaktifkan di pengaturan")
-                        return
-                    }
-                } catch (_: Exception) {}
-            }
-
+            val db = getDb()
+            val now = System.currentTimeMillis()
             val extras = notification.extras ?: return
 
-            // Ekstraksi Title & Text secara aman (MessagingStyle + CharSequence + SpannableString)
+            // Ekstraksi Title & Text lebih awal agar aktivitas chat/nomor yang sering WA SELALU terekam ke DB APK
             var rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
                 ?: extras.getString(Notification.EXTRA_TITLE) ?: ""
             if (rawTitle.isEmpty()) {
@@ -179,13 +163,21 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                                 .trim()
                                 .lowercase()
                             val botSentTime = recentSentReplies[selfTextNorm]
-                            val isBotEcho = botSentTime != null && (System.currentTimeMillis() - botSentTime) < 15000L
-                            if (!isBotEcho && rawTitle.isNotBlank() && prefs.getBoolean("flutter.auto_pause_on_manual", false)) {
+                            val isBotEcho = botSentTime != null && (now - botSentTime) < 15000L
+                            if (!isBotEcho && rawTitle.isNotBlank()) {
                                 val targetSender = cleanNotificationSender(rawTitle)
-                                if (targetSender.isNotBlank()) {
+                                if (targetSender.isNotBlank() &&
+                                    !targetSender.equals("WhatsApp", ignoreCase = true) &&
+                                    !targetSender.equals("WA Business", ignoreCase = true)
+                                ) {
                                     val key = canonicalSenderKey(targetSender)
-                                    prefs.edit().putLong("flutter.manual_pause_ms_$key", System.currentTimeMillis()).apply()
-                                    ServiceLogManager.log("✋ Deteksi balas manual ke '$targetSender' -> Auto-Pause aktif")
+                                    db?.markManualPause(key, targetSender, now)
+                                    if (prefs.getBoolean("flutter.auto_pause_on_manual", false)) {
+                                        prefs.edit().putLong("flutter.manual_pause_ms_$key", now).apply()
+                                        ServiceLogManager.log("✋ Deteksi balas manual ke '$targetSender' -> tersimpan di DB & Auto-Pause aktif")
+                                    } else {
+                                        ServiceLogManager.log("💾 Aktivitas balas manual ke '$targetSender' tersimpan ke DB")
+                                    }
                                 }
                             } else {
                                 ServiceLogManager.log("⏸️ Abaikan: Pesan terakhir di chat dikirim oleh diri sendiri/bot (echo)")
@@ -235,17 +227,74 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             if (rawTitle.contains("WhatsApp", ignoreCase = true) && rawText.contains("checking for new messages", ignoreCase = true)) return
 
             // Bersihkan invisible unicode chars, prefix WA Business / WhatsApp, dan format "(N pesan)"
-            var cleanSender = rawTitle
-                .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]"), " ")
-                .replace("WA Business:", "")
-                .replace("WhatsApp:", "")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            cleanSender = cleanSender
-                .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)(?=\\s*:)"), "")
-                .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "")
-                .trim()
+            var cleanSender = cleanNotificationSender(rawTitle)
             val cleanMsg = rawText.replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069]"), "").trim()
+
+            // Abaikan echo balasan bot sendiri & teks ringkasan notifikasi sistem
+            val cleanMsgNorm = cleanMsg.lowercase()
+            val sentTime = recentSentReplies[cleanMsgNorm]
+            if (sentTime != null && (now - sentTime) < 15000) {
+                ServiceLogManager.log("⏸️ Abaikan echo: Pesan '$cleanMsg' adalah balasan bot (${now - sentTime}ms lalu)")
+                return
+            }
+
+            val isSummaryText = cleanMsg.matches(Regex("(?i)^\\d+\\s+pesan(\\s+baru)?$")) ||
+                                cleanMsg.matches(Regex("(?i)^\\d+\\s+new\\s+messages?$")) ||
+                                cleanMsg.equals("1 pesan baru", ignoreCase = true) ||
+                                cleanMsg.equals("1 new message", ignoreCase = true)
+            if (isSummaryText || cleanSender.equals("WhatsApp", ignoreCase = true) || cleanSender.equals("WA Business", ignoreCase = true)) {
+                return
+            }
+
+            // Deduplikasi pesan identik dalam 3 detik sebelum mencatat ke DB
+            val messageKey = "$packageName:$cleanSender:$cleanMsg"
+            val lastSeen = processedKeys[messageKey] ?: 0L
+            if (now - lastSeen < 3000) {
+                ServiceLogManager.log("🔁 Duplikat terdeteksi untuk '$cleanSender': '$cleanMsg' (${now - lastSeen}ms lalu)")
+                return
+            }
+
+            // Selalu simpan/perbarui kontak & waktu chat ke Database SQLite APK (bahkan saat auto-reply OFF/Pause/di luar jadwal)
+            // agar kontak yang sering WA tidak pernah dianggap kontak baru / tidak aktif 7 hari.
+            val senderKey = canonicalSenderKey(cleanSender)
+            val prevContactRecord = db?.recordChatActivity(senderKey, cleanSender, now)
+
+            val isEnabled = prefs.getBoolean("flutter.is_auto_reply_enabled", false)
+            if (!isEnabled) {
+                processedKeys[messageKey] = now
+                ServiceLogManager.log("⏸️ Auto-Reply MATI — kontak '$cleanSender' tetap dicatat ke DB")
+                return
+            }
+            if ((prefs.getString("flutter.reply_time_mode", "instantly") ?: "instantly") == "pause") {
+                processedKeys[messageKey] = now
+                ServiceLogManager.log("⏸️ Mode Jeda aktif — kontak '$cleanSender' tetap dicatat ke DB")
+                return
+            }
+            if (!isWithinActiveSchedule(prefs)) {
+                processedKeys[messageKey] = now
+                ServiceLogManager.log("🕒 Di luar jadwal aktif — kontak '$cleanSender' tetap dicatat ke DB")
+                return
+            }
+
+            // 2a. Filter Aplikasi yang Didukung (Supported Apps)
+            val supportedAppsJson = prefs.getString("flutter.supported_apps", null)
+            if (!supportedAppsJson.isNullOrEmpty()) {
+                try {
+                    val supportedAppsObj = JSONObject(supportedAppsJson)
+                    val isAppAllowed = when (packageName) {
+                        "com.whatsapp" -> supportedAppsObj.optBoolean("WhatsApp", true)
+                        "com.whatsapp.w4b" -> supportedAppsObj.optBoolean("WhatsApp Business", true)
+                        "org.telegram.messenger" -> supportedAppsObj.optBoolean("Telegram", false)
+                        "com.facebook.orca" -> supportedAppsObj.optBoolean("Messenger", false)
+                        else -> true
+                    }
+                    if (!isAppAllowed) {
+                        processedKeys[messageKey] = now
+                        ServiceLogManager.log("⏸️ Abaikan: Aplikasi $packageName dinonaktifkan di pengaturan")
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
 
             ServiceLogManager.log("📩 Notif masuk dari $packageName: '$cleanSender' -> '$cleanMsg'")
 
@@ -260,12 +309,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             val isAiReplyEnabled = prefs.getBoolean("flutter.ai_reply_enabled", false)
             val allowGroupForAi = isAiReplyEnabled && aiReplyGroup
             if (isGroup && !enableGroups && !allowGroupForAi) {
+                processedKeys[messageKey] = now
                 ServiceLogManager.log("👥 Abaikan pesan grup '$cleanSender' karena fitur Grup dinonaktifkan")
                 return
             }
             if (isGroup) {
                 val excludedGroupsJson = prefs.getString("flutter.excluded_groups", "[]") ?: "[]"
                 if (isGroupExcluded(cleanSender, rawTitle, excludedGroupsJson)) {
+                    processedKeys[messageKey] = now
                     ServiceLogManager.log("🔇 Abaikan grup '$cleanSender': masuk daftar mute/pengecualian grup")
                     return
                 }
@@ -275,6 +326,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             val replyTo = prefs.getString("flutter.reply_to", "all") ?: "all"
             val isPhoneNumber = cleanSender.replace(Regex("[+0-9\\s\\-()]"), "").isEmpty()
             if (replyTo == "except_phone" && !isPhoneNumber) {
+                processedKeys[messageKey] = now
                 ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas nomor baru (Tak Dikenal)")
                 return
             }
@@ -283,10 +335,12 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 val hasSelectedList = selectedJson.isNotBlank() && selectedJson != "[]"
                 if (hasSelectedList) {
                     if (!isSenderInList(cleanSender, selectedJson)) {
+                        processedKeys[messageKey] = now
                         ServiceLogManager.log("👤 Abaikan '$cleanSender': tidak ada di Daftar Kontak Saya yang dipilih")
                         return
                     }
                 } else if (isPhoneNumber) {
+                    processedKeys[messageKey] = now
                     ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas kontak tersimpan")
                     return
                 }
@@ -294,12 +348,11 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             if (replyTo == "except_contacts") {
                 val excludedJson = prefs.getString("flutter.excluded_contacts", "[]") ?: "[]"
                 if (isSenderInList(cleanSender, excludedJson)) {
+                    processedKeys[messageKey] = now
                     ServiceLogManager.log("🚫 Abaikan '$cleanSender': ada di daftar pengecualian kontak")
                     return
                 }
             }
-
-            val now = System.currentTimeMillis()
 
             // 2e. Auto-Pause jika pemilik baru saja membalas manual ke kontak ini
             if (prefs.getBoolean("flutter.auto_pause_on_manual", false)) {
@@ -308,30 +361,15 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 } catch (_: Exception) {
                     try { prefs.getLong("flutter.auto_pause_minutes", 15L).toInt() } catch (_: Exception) { 15 }
                 }.coerceAtLeast(1)
-                val senderKey = canonicalSenderKey(cleanSender)
-                val manualPauseMs = prefs.getLong("flutter.manual_pause_ms_$senderKey", 0L)
+                val manualPauseMs = maxOf(
+                    prevContactRecord?.manualPauseMs ?: 0L,
+                    prefs.getLong("flutter.manual_pause_ms_$senderKey", 0L)
+                )
                 if (manualPauseMs > 0L && (now - manualPauseMs) < pauseMins * 60_000L) {
+                    processedKeys[messageKey] = now
                     ServiceLogManager.log("✋ Auto-Pause aktif untuk '$cleanSender' (dibalas manual < $pauseMins menit lalu)")
                     return
                 }
-            }
-
-            // 2b. Abaikan jika pesan ini adalah balasan yang baru saja dikirim oleh bot (echo)
-            val cleanMsgNorm = cleanMsg.lowercase()
-            val sentTime = recentSentReplies[cleanMsgNorm]
-            if (sentTime != null && (now - sentTime) < 15000) {
-                ServiceLogManager.log("⏸️ Abaikan echo: Pesan '$cleanMsg' adalah balasan bot (${now - sentTime}ms lalu)")
-                return
-            }
-
-            // Abaikan teks ringkasan notifikasi sistem WhatsApp ("1 pesan baru", "2 pesan baru", dsb)
-            val isSummaryText = cleanMsg.matches(Regex("(?i)^\\d+\\s+pesan(\\s+baru)?$")) ||
-                                cleanMsg.matches(Regex("(?i)^\\d+\\s+new\\s+messages?$")) ||
-                                cleanMsg.equals("1 pesan baru", ignoreCase = true) ||
-                                cleanMsg.equals("1 new message", ignoreCase = true)
-            if (isSummaryText) {
-                ServiceLogManager.log("ℹ️ Abaikan teks ringkasan notifikasi: '$cleanMsg'")
-                return
             }
 
             // 3. Debounce per-pengirim: jangan balas lebih dari 1 kali dalam 3 detik untuk pengirim yang sama
@@ -341,27 +379,15 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 return
             }
 
-            // 4. Deduplikasi pesan identik dalam 3 detik
-            val messageKey = "$packageName:$cleanSender:$cleanMsg"
-            val lastSeen = processedKeys[messageKey] ?: 0L
-            if (now - lastSeen < 3000) {
-                ServiceLogManager.log("🔁 Duplikat terdeteksi untuk '$cleanSender': '$cleanMsg' (${now - lastSeen}ms lalu)")
-                return
-            }
-
             // 5. Cari Quick Reply Action dengan RemoteInput (actions standar + fallback WearableExtender)
             val quickReplyAction = findQuickReplyAction(notification)
             if (quickReplyAction == null) {
-                if (cleanSender.equals("WhatsApp", ignoreCase = true) || cleanSender.equals("WA Business", ignoreCase = true)) {
-                    ServiceLogManager.log("ℹ️ Notifikasi ringkasan sistem '$cleanSender' diabaikan")
-                    return
-                }
                 ServiceLogManager.log("⚠️ Notifikasi dari '$cleanSender' tidak memiliki Action Balas Cepat (RemoteInput)")
                 return
             }
 
             // 6. Hitung teks balasan dengan Tree Menu & Rule Kata Kunci
-            val replyText = computeReply(cleanSender, cleanMsg, prefs, isGroup)
+            val replyText = computeReply(cleanSender, cleanMsg, prefs, isGroup, isTestSimulation = false, prevContactRecord = prevContactRecord)
             if (replyText.isNullOrBlank()) {
                 ServiceLogManager.log("ℹ️ Tidak ada aturan balasan untuk '$cleanMsg' dari '$cleanSender'")
                 return
@@ -788,7 +814,8 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         messageText: String,
         prefs: android.content.SharedPreferences,
         isGroup: Boolean = false,
-        isTestSimulation: Boolean = false
+        isTestSimulation: Boolean = false,
+        prevContactRecord: ContactRecord? = null
     ): String? {
         val cleanMsg = messageText.trim()
         if (cleanMsg.isEmpty()) return null
@@ -814,13 +841,23 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
         val nowMs = System.currentTimeMillis()
         val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+        val db = if (!isTestSimulation) getDb() else null
+        val dbRecord = prevContactRecord ?: db?.getContact(senderKey)
         val lastChatKey = "flutter.last_chat_ms_$senderKey"
         val legacyLastChatMs = if (senderKey != sender) prefs.getLong("flutter.last_chat_ms_$sender", 0L) else 0L
-        val prevChatMs = maxOf(prefs.getLong(lastChatKey, 0L), legacyLastChatMs)
-        val wasWelcomed = prefs.getBoolean("flutter.welcomed_$senderKey", false) ||
+        val prevChatMs = maxOf(
+            dbRecord?.lastChatMs ?: 0L,
+            prefs.getLong(lastChatKey, 0L),
+            legacyLastChatMs
+        )
+        val wasWelcomed = (dbRecord?.welcomed == true) ||
+            prefs.getBoolean("flutter.welcomed_$senderKey", false) ||
             (senderKey != sender && prefs.getBoolean("flutter.welcomed_$sender", false))
         if (!isTestSimulation) {
             prefs.edit().putLong(lastChatKey, nowMs).apply()
+            if (prevContactRecord == null) {
+                db?.recordChatActivity(senderKey, sender, nowMs)
+            }
         }
 
         // Baca cache legacy tree nodes jika ada (opsional)
@@ -1258,6 +1295,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 if (isFirstTime || isInactiveSevenDays) {
                     if (!isTestSimulation) {
                         prefs.edit().putBoolean("flutter.welcomed_$senderKey", true).apply()
+                        db?.markWelcomed(senderKey, sender, nowMs)
                     }
                     return formatTags(welcomeText, sender, cleanMsg)
                 }
@@ -1277,16 +1315,22 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
             val defaultLastKey = "flutter.default_replied_ms_$senderKey"
             val legacyDefaultMs = if (senderKey != sender) prefs.getLong("flutter.default_replied_ms_$sender", 0L) else 0L
-            val prevDefaultMs = maxOf(prefs.getLong(defaultLastKey, 0L), legacyDefaultMs)
-            val isFirstDefault = prevChatMs == 0L && prevDefaultMs == 0L
-            val isInactiveSevenDaysDefault = prevChatMs > 0L && (nowMs - prevChatMs) >= sevenDaysMs
+            val prevDefaultMs = maxOf(
+                dbRecord?.lastDefaultReplyMs ?: 0L,
+                prefs.getLong(defaultLastKey, 0L),
+                legacyDefaultMs
+            )
+            val lastKnownActivityMs = maxOf(prevChatMs, prevDefaultMs)
+            val isFirstDefault = lastKnownActivityMs == 0L
+            val isInactiveSevenDaysDefault = lastKnownActivityMs > 0L && (nowMs - lastKnownActivityMs) >= sevenDaysMs
             if (isFirstDefault || isInactiveSevenDaysDefault) {
                 if (!isTestSimulation) {
                     prefs.edit().putLong(defaultLastKey, nowMs).apply()
+                    db?.markDefaultReplied(senderKey, sender, nowMs)
                 }
                 return formatTags(defaultReply, sender, cleanMsg)
             }
-            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (key='$senderKey', sudah disapa dalam 7 hari terakhir)")
+            ServiceLogManager.log("🔕 Balasan default dilewati untuk '$sender' (DB key='$senderKey', aktif dalam 7 hari terakhir)")
             return null
         } catch (e: Exception) {
             Log.e(TAG, "Error in computeReply: ${e.message}")
@@ -1331,6 +1375,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             .trim()
             .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)(?=\\s*:)"), "")
             .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "")
+            .replace(Regex("\\s*[·•]\\s*\\d+\\s+[^:]+$"), "")
             .trim()
     }
 
@@ -1375,9 +1420,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
     private fun canonicalSenderKey(raw: String): String {
         val cleaned = raw
             .replace(Regex("[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]"), " ")
+            .replace(Regex("[\u2010-\u2015]"), "-")
             .replace(Regex("\\s+"), " ")
             .trim()
+            .removePrefix("~")
+            .trim()
+            .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)(?=\\s*:)"), "")
             .replace(Regex("\\s*\\(\\d+(?:\\s+[^)]+)?\\)$"), "")
+            .replace(Regex("\\s*[·•]\\s*\\d+\\s+[^:]+$"), "")
             .trim()
         if (cleaned.matches(Regex("^[+0-9\\s\\-()]+$"))) {
             val digits = normalizePhoneDigits(cleaned)

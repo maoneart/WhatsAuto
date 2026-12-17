@@ -143,21 +143,17 @@ class MainActivity: FlutterActivity() {
                 "getCooldownContacts" -> {
                     try {
                         val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                        val all = prefs.all
-                        val list = mutableListOf<Map<String, Any>>()
-                        val prefix = "flutter.last_chat_ms_"
-                        for ((k, v) in all) {
-                            if (k.startsWith(prefix) && v is Long) {
-                                val suffix = k.removePrefix(prefix)
-                                val defaultMs = prefs.getLong("flutter.default_replied_ms_$suffix", 0L)
-                                list.add(mapOf(
-                                    "key" to suffix,
-                                    "lastChatMs" to v,
-                                    "defaultRepliedMs" to defaultMs
-                                ))
-                            }
+                        val db = ContactHistoryDb.getInstance(applicationContext)
+                        db.migrateFromPrefsIfNeeded(prefs)
+                        val list = db.getAllContacts().map { rec ->
+                            mapOf(
+                                "key" to rec.senderKey,
+                                "displayName" to rec.displayName,
+                                "lastChatMs" to rec.lastChatMs,
+                                "defaultRepliedMs" to rec.lastDefaultReplyMs,
+                                "chatCount" to rec.chatCount
+                            )
                         }
-                        list.sortByDescending { (it["lastChatMs"] as? Long) ?: 0L }
                         result.success(list)
                     } catch (e: Exception) {
                         result.error("COOLDOWN_ERR", e.message, null)
@@ -167,13 +163,16 @@ class MainActivity: FlutterActivity() {
                     try {
                         val key = call.argument<String>("key")
                         val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                        val db = ContactHistoryDb.getInstance(applicationContext)
                         val editor = prefs.edit()
                         if (!key.isNullOrBlank()) {
+                            db.deleteContact(key)
                             editor.remove("flutter.last_chat_ms_$key")
                             editor.remove("flutter.default_replied_ms_$key")
                             editor.remove("flutter.welcomed_$key")
                             editor.remove("flutter.manual_pause_ms_$key")
                         } else {
+                            db.clearAll()
                             for (k in prefs.all.keys.toList()) {
                                 if (k.startsWith("flutter.last_chat_ms_") ||
                                     k.startsWith("flutter.default_replied_ms_") ||

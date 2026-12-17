@@ -186,6 +186,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             itemBuilder: (_, i) {
                               final item = items[i];
                               final key = (item['key'] ?? '').toString();
+                              final displayName = (item['displayName'] ?? '').toString().trim();
+                              final chatCount = (item['chatCount'] as num?)?.toInt() ?? 1;
                               final lastMs = (item['lastChatMs'] as num?)?.toInt() ?? 0;
                               final dt = DateTime.fromMillisecondsSinceEpoch(lastMs);
                               final daysAgo = DateTime.now().difference(dt).inDays;
@@ -194,11 +196,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   : 'Aktif jeda (${7 - daysAgo} hari tersisa)';
                               final dateStr =
                                   '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                              final titleText = displayName.isNotEmpty
+                                  ? displayName
+                                  : (key.startsWith('phone_') ? '+${key.substring(6)}' : key);
 
                               return ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(
-                                  key.startsWith('phone_') ? '+${key.substring(6)}' : key,
+                                  titleText,
                                   style: TextStyle(
                                     color: p.textPrimary,
                                     fontWeight: FontWeight.w600,
@@ -206,7 +211,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  'Terakhir: $dateStr • $statusText',
+                                  '$chatCount× chat • $dateStr • $statusText',
                                   style: TextStyle(color: p.textSecondary, fontSize: 12),
                                 ),
                                 trailing: TextButton(

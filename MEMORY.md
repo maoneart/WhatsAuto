@@ -869,6 +869,13 @@
 - `android/app/src/main/kotlin/com/maoneart/maoneauto/MaoneAutoNotificationService.kt`: Mengaktifkan filter `contacts`, `except_contacts` (pencocokan nama & normalisasi digit nomor), `except_phone`, serta mute grup (`excluded_groups`).
 - `lib/screens/contacts_tab.dart`: Menambahkan UI daftar pengecualian kontak/nomor dan mute nama grup.
 
+### 🗄️ SQLite Database Lokal Riwayat Kontak & Cooldown 7 Hari (v1.0.63+64 - 17 Desember 2026)
+- **Konteks & Masalah**: Balasan default masih terkadang terkirim ke kontak yang sudah sering WA karena `last_chat_ms` hanya disimpan di `SharedPreferences` saat bot aktif & lolos sampai `computeReply` (tidak mencatat saat Auto-Reply OFF, mode Pause, di luar jadwal aktif, Auto-Pause, atau saat pemilik balas manual).
+- **Implementasi**:
+  1. `android/app/src/main/kotlin/com/maoneart/maoneauto/ContactHistoryDb.kt`: Membuat database SQLite native (`maoneauto_contacts.db`, tabel `contact_history`) untuk menyimpan permanen `sender_key`, `display_name`, `last_chat_ms`, `last_default_reply_ms`, `chat_count`, `welcomed`, dan `manual_pause_ms`, beserta migrasi otomatis 1x dari `SharedPreferences`.
+  2. `android/app/src/main/kotlin/com/maoneart/maoneauto/MaoneAutoNotificationService.kt`: Menambahkan passive chat tracking agar setiap pesan masuk maupun balasan manual **selalu** dicatat ke SQLite DB (bahkan saat bot OFF/Pause/di luar jam aktif), memperketat `canonicalSenderKey` (hapus `~`, `· N pesan`, dash Unicode), dan membaca batas 7 hari balasan default & welcome langsung dari SQLite DB (`max(lastChatMs, lastDefaultReplyMs)`).
+  3. `android/app/src/main/kotlin/com/maoneart/maoneauto/MainActivity.kt` & `lib/screens/settings_screen.dart`: Menghubungkan modal **Riwayat Kontak & Reset 7 Hari** ke SQLite DB serta menampilkan nama kontak & jumlah chat (`chatCount× chat`).
+
 ---
 
 ## 📋 Active Tasks / Next Steps
