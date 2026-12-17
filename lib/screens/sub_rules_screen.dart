@@ -23,11 +23,13 @@ class _FlatRuleNode {
 class SubRulesScreen extends StatefulWidget {
   final KeywordReply parentRule;
   final List<String> breadcrumb;
+  final KeywordReply? liveRootRule;
 
   const SubRulesScreen({
     super.key,
     required this.parentRule,
     required this.breadcrumb,
+    this.liveRootRule,
   });
 
   @override
@@ -53,6 +55,16 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
 
   Future<void> _loadAllRulesTree() async {
     final roots = await StorageService.loadKeywordReplies();
+    // Gabungkan aturan yang sedang diedit (belum disimpan ke storage) agar langsung muncul & bisa dipilih
+    final liveRoot = widget.liveRootRule ?? widget.parentRule;
+    final mergedRoots = List<KeywordReply>.from(roots);
+    final existingIdx = mergedRoots.indexWhere((r) => r.id == liveRoot.id);
+    if (existingIdx >= 0) {
+      mergedRoots[existingIdx] = liveRoot;
+    } else {
+      mergedRoots.add(liveRoot);
+    }
+
     final flat = <_FlatRuleNode>[];
     int counter = 0;
 
@@ -67,7 +79,7 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
       }
     }
 
-    walk(roots, '', 0);
+    walk(mergedRoots, '', 0);
     if (!mounted) return;
     setState(() => _allFlatRules = flat);
   }
@@ -86,6 +98,8 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
   }
 
   Future<void> _openJumpPickerDialog() async {
+    await _loadAllRulesTree();
+    if (!mounted) return;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     String query = '';
 
@@ -278,6 +292,7 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
         _subRules.add(created);
         widget.parentRule.subRules = List<KeywordReply>.from(_subRules);
       });
+      await _loadAllRulesTree();
     }
   }
 
@@ -322,12 +337,14 @@ class _SubRulesScreenState extends State<SubRulesScreen> {
         builder: (_) => SubRulesScreen(
           parentRule: child,
           breadcrumb: nextTrail,
+          liveRootRule: widget.liveRootRule ?? widget.parentRule,
         ),
       ),
     );
     setState(() {
       widget.parentRule.subRules = List<KeywordReply>.from(_subRules);
     });
+    await _loadAllRulesTree();
   }
 
   Future<void> _confirmDelete(int index) async {
