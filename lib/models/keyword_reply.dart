@@ -14,6 +14,15 @@ class KeywordReply {
   String aiModel; // Model AI khusus aturan (misal: gpt-4o-mini, gemini-2.5-flash)
   String aiPrompt; // Prompt instruksi khusus aturan
   String webhookUrl; // URL Server web khusus aturan (opsional, fallback ke global)
+  String sheetTemplate; // Templat balasan Google Sheets (default: %sheet_result%)
+  String sheetId; // ID atau URL Spreadsheet
+  String sheetName; // Nama tab sheet (mis. Pesanan)
+  String sheetMatchCol; // Kolom pencocokan (mis. A)
+  String sheetReplyCol; // Kolom balasan (mis. B)
+  String sheetSearchValue; // Nilai pencarian (default: %message%)
+  String sheetMatchType; // 'exact', 'pattern', 'similarity'
+  bool sheetReverseMatch; // Balik arah pencocokan
+  String sheetFallbackReply; // Balasan cadangan jika tidak ditemukan
   String targetScope; // 'all', 'individual', 'group'
   List<String> specificContacts; // Kontak tertentu (kosong = semua orang)
   List<String> ignoredContacts; // Kontak yang diabaikan (tidak pernah dibalas aturan ini)
@@ -47,6 +56,15 @@ class KeywordReply {
     this.aiModel = '',
     this.aiPrompt = '',
     this.webhookUrl = '',
+    this.sheetTemplate = '%sheet_result%',
+    this.sheetId = '',
+    this.sheetName = '',
+    this.sheetMatchCol = 'A',
+    this.sheetReplyCol = 'B',
+    this.sheetSearchValue = '%message%',
+    this.sheetMatchType = 'exact',
+    this.sheetReverseMatch = false,
+    this.sheetFallbackReply = '',
     this.targetScope = 'all',
     List<String>? specificContacts,
     List<String>? ignoredContacts,
@@ -103,6 +121,15 @@ class KeywordReply {
         if (aiModel.isNotEmpty) 'aiModel': aiModel,
         if (aiPrompt.isNotEmpty) 'aiPrompt': aiPrompt,
         if (webhookUrl.isNotEmpty) 'webhookUrl': webhookUrl,
+        if (sheetTemplate.isNotEmpty) 'sheetTemplate': sheetTemplate,
+        if (sheetId.isNotEmpty) 'sheetId': sheetId,
+        if (sheetName.isNotEmpty) 'sheetName': sheetName,
+        'sheetMatchCol': sheetMatchCol,
+        'sheetReplyCol': sheetReplyCol,
+        'sheetSearchValue': sheetSearchValue,
+        'sheetMatchType': sheetMatchType,
+        'sheetReverseMatch': sheetReverseMatch,
+        if (sheetFallbackReply.isNotEmpty) 'sheetFallbackReply': sheetFallbackReply,
         'targetScope': targetScope,
         if (specificContacts.isNotEmpty) 'specificContacts': specificContacts,
         if (ignoredContacts.isNotEmpty) 'ignoredContacts': ignoredContacts,
@@ -158,6 +185,15 @@ class KeywordReply {
       aiModel: (json['aiModel'] ?? '').toString(),
       aiPrompt: (json['aiPrompt'] ?? '').toString(),
       webhookUrl: (json['webhookUrl'] ?? '').toString(),
+      sheetTemplate: (json['sheetTemplate'] ?? '%sheet_result%').toString(),
+      sheetId: (json['sheetId'] ?? '').toString(),
+      sheetName: (json['sheetName'] ?? '').toString(),
+      sheetMatchCol: (json['sheetMatchCol'] ?? 'A').toString(),
+      sheetReplyCol: (json['sheetReplyCol'] ?? 'B').toString(),
+      sheetSearchValue: (json['sheetSearchValue'] ?? '%message%').toString(),
+      sheetMatchType: (json['sheetMatchType'] ?? 'exact').toString(),
+      sheetReverseMatch: json['sheetReverseMatch'] ?? false,
+      sheetFallbackReply: (json['sheetFallbackReply'] ?? '').toString(),
       targetScope: (json['targetScope'] ?? 'all').toString(),
       specificContacts: (json['specificContacts'] as List<dynamic>?)
               ?.map((e) => e.toString().trim())

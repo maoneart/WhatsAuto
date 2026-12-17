@@ -645,6 +645,185 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         }
     }
 
+    private fun colLetterToIndex(col: String): Int {
+        val clean = col.trim().uppercase().replace(Regex("[^A-Z]"), "")
+        if (clean.isEmpty()) return 0
+        var idx = 0
+        for (ch in clean) {
+            idx = idx * 26 + (ch - 'A' + 1)
+        }
+        return (idx - 1).coerceAtLeast(0)
+    }
+
+    private fun parseCsvRows(csvText: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        val currentRow = mutableListOf<String>()
+        val cell = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < csvText.length) {
+            val c = csvText[i]
+            when {
+                inQuotes -> {
+                    if (c == '"') {
+                        if (i + 1 < csvText.length && csvText[i + 1] == '"') {
+                            cell.append('"')
+                            i++
+                        } else {
+                            inQuotes = false
+                        }
+                    } else {
+                        cell.append(c)
+                    }
+                }
+                c == '"' -> inQuotes = true
+                c == ',' -> {
+                    currentRow.add(cell.toString())
+                    cell.setLength(0)
+                }
+                c == '\n' || c == '\r' -> {
+                    if (c == '\r' && i + 1 < csvText.length && csvText[i + 1] == '\n') i++
+                    currentRow.add(cell.toString())
+                    cell.setLength(0)
+                    if (currentRow.any { it.isNotEmpty() }) {
+                        rows.add(currentRow.toList())
+                    }
+                    currentRow.clear()
+                }
+                else -> cell.append(c)
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || currentRow.isNotEmpty()) {
+            currentRow.add(cell.toString())
+            if (currentRow.any { it.isNotEmpty() }) {
+                rows.add(currentRow.toList())
+            }
+        }
+        return rows
+    }
+
+    private fun queryGoogleSheetForRule(
+        rule: JSONObject,
+        sender: String,
+        incomingMsg: String,
+        prefs: android.content.SharedPreferences
+    ): String? {
+        val rawId = rule.optString("sheetId", "").trim()
+        if (rawId.isEmpty()) return null
+        val sheetId = Regex("/spreadsheets/d/([a-zA-Z0-9-_]+)").find(rawId)?.groupValues?.getOrNull(1) ?: rawId
+        val sheetName = rule.optString("sheetName", "").trim()
+        val matchColIdx = colLetterToIndex(rule.optString("sheetMatchCol", "A"))
+        val replyColIdx = colLetterToIndex(rule.optString("sheetReplyCol", "B"))
+        val searchRaw = rule.optString("sheetSearchValue", "%message%").ifBlank { "%message%" }
+        val searchVal = formatTags(searchRaw, sender, incomingMsg).trim().lowercase()
+        val matchType = rule.optString("sheetMatchType", "exact").lowercase()
+        val reverseMatch = rule.optBoolean("sheetReverseMatch", false)
+        val template = rule.optString("sheetTemplate", "%sheet_result%").ifBlank { "%sheet_result%" }
+        val fallback = rule.optString("sheetFallbackReply", "").trim()
+
+        var rows: List<List<String>>? = null
+        val accessToken = prefs.getString("flutter.google_access_token", "")?.trim() ?: ""
+
+        // 1. Coba Google Sheets API v4 (jika sudah login Google — mendukung sheet privat)
+        if (accessToken.isNotEmpty()) {
+            try {
+                val range = if (sheetName.isNotEmpty()) "${java.net.URLEncoder.encode(sheetName, "UTF-8")}!A:Z" else "A:Z"
+                val url = java.net.URL("https://sheets.googleapis.com/v4/spreadsheets/$sheetId/values/$range")
+                val conn = url.openConnection() as java.net.HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("Authorization", "Bearer $accessToken")
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val vals = JSONObject(body).optJSONArray("values")
+                    if (vals != null) {
+                        val parsed = mutableListOf<List<String>>()
+                        for (r in 0 until vals.length()) {
+                            val rowArr = vals.optJSONArray(r) ?: continue
+                            val rowList = mutableListOf<String>()
+                            for (c in 0 until rowArr.length()) {
+                                rowList.add(rowArr.optString(c, ""))
+                            }
+                            parsed.add(rowList)
+                        }
+                        rows = parsed
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Sheets API v4 fallback to public CSV: ${e.message}")
+            }
+        }
+
+        // 2. Fallback otomatis ke GViz public CSV (jalan 24 jam tanpa token expired)
+        if (rows == null) {
+            try {
+                val sheetParam = if (sheetName.isNotEmpty()) "&sheet=${java.net.URLEncoder.encode(sheetName, "UTF-8")}" else ""
+                val url = java.net.URL("https://docs.google.com/spreadsheets/d/$sheetId/gviz/tq?tqx=out:csv$sheetParam")
+                val conn = url.openConnection() as java.net.HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("User-Agent", "MaoneAuto-Android-Bot")
+                if (conn.responseCode in 200..299) {
+                    val csv = conn.inputStream.bufferedReader().use { it.readText() }
+                    rows = parseCsvRows(csv)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "GViz CSV error: ${e.message}")
+            }
+        }
+
+        if (rows == null || rows.isEmpty()) {
+            return if (fallback.isNotEmpty()) formatTags(fallback, sender, incomingMsg) else null
+        }
+
+        fun cellMatches(cellVal: String): Boolean {
+            val cLower = cellVal.trim().lowercase()
+            if (cLower.isEmpty()) return false
+            val target = if (reverseMatch) cLower else searchVal
+            val query = if (reverseMatch) searchVal else cLower
+            return when (matchType) {
+                "pattern" -> target.contains(query) || query.contains(target)
+                "similarity" -> {
+                    if (target == query) true
+                    else {
+                        val maxL = maxOf(target.length, query.length)
+                        if (maxL == 0) false
+                        else {
+                            var prev = IntArray(query.length + 1) { it }
+                            var curr = IntArray(query.length + 1)
+                            for (i in 1..target.length) {
+                                curr[0] = i
+                                for (j in 1..query.length) {
+                                    val cost = if (target[i - 1] == query[j - 1]) 0 else 1
+                                    curr[j] = minOf(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+                                }
+                                val tmp = prev; prev = curr; curr = tmp
+                            }
+                            (1.0 - prev[query.length].toDouble() / maxL.toDouble()) >= 0.72
+                        }
+                    }
+                }
+                else -> target == query
+            }
+        }
+
+        for (row in rows) {
+            if (matchColIdx >= row.size) continue
+            if (cellMatches(row[matchColIdx])) {
+                val replyCell = if (replyColIdx < row.size) row[replyColIdx].trim() else ""
+                if (replyCell.isNotEmpty()) {
+                    val merged = template.replace("%sheet_result%", replyCell, ignoreCase = true)
+                    return formatTags(merged, sender, incomingMsg)
+                }
+            }
+        }
+
+        return if (fallback.isNotEmpty()) formatTags(fallback, sender, incomingMsg) else null
+    }
+
     private fun queryWebhook(webhookUrl: String, sender: String, message: String): String? {
         val trimmed = webhookUrl.trim()
         if (trimmed.isEmpty()) {
@@ -1270,6 +1449,12 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     }
                 }
                 if (replySource == "sheets") {
+                    val sheetReply = queryGoogleSheetForRule(rule, sender, cleanMsg, prefs)
+                    if (!sheetReply.isNullOrBlank()) {
+                        updateRuleSession()
+                        return sheetReply
+                    }
+                    // Fallback ke cache spreadsheet global jika sheetId aturan kosong
                     val sheetStr = prefs.getString("flutter.spreadsheet_items_cache", null)
                     if (!sheetStr.isNullOrEmpty()) {
                         try {

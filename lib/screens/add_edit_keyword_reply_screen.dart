@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/keyword_reply.dart';
+import '../services/google_sheets_auth_service.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/autoresponder_rule_card.dart';
 import '../widgets/glassmorphism_modal.dart';
@@ -35,8 +36,21 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
   final TextEditingController _aiApiKeyController = TextEditingController();
   final TextEditingController _aiModelController = TextEditingController();
   final TextEditingController _webhookUrlController = TextEditingController();
+  final TextEditingController _sheetTemplateController = TextEditingController();
+  final TextEditingController _sheetIdController = TextEditingController();
+  final TextEditingController _sheetNameController = TextEditingController();
+  final TextEditingController _sheetMatchColController = TextEditingController();
+  final TextEditingController _sheetReplyColController = TextEditingController();
+  final TextEditingController _sheetSearchValueController = TextEditingController();
+  final TextEditingController _sheetFallbackController = TextEditingController();
   final List<TextEditingController> _replyControllers = [];
   int _activeReplyIndex = 0;
+
+  String? _googleEmail;
+  bool _isGoogleBusy = false;
+  List<String> _availableSheetTabs = [];
+  String _sheetMatchType = 'exact';
+  bool _sheetReverseMatch = false;
 
   String _matchType = 'exact'; // 'all', 'exact', 'similarity', 'pattern', 'regex'
   String _replySource = 'text'; // 'text', 'chatgpt', 'gemini', 'sheets', 'webhook', 'ignore'
@@ -79,6 +93,15 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
           ? r.aiModel
           : (_replySource == 'chatgpt' ? 'gpt-4o-mini' : (_replySource == 'gemini' ? 'gemini-2.5-flash' : ''));
       _webhookUrlController.text = r.webhookUrl;
+      _sheetTemplateController.text = r.sheetTemplate.isNotEmpty ? r.sheetTemplate : '%sheet_result%';
+      _sheetIdController.text = r.sheetId;
+      _sheetNameController.text = r.sheetName;
+      _sheetMatchColController.text = r.sheetMatchCol.isNotEmpty ? r.sheetMatchCol : 'A';
+      _sheetReplyColController.text = r.sheetReplyCol.isNotEmpty ? r.sheetReplyCol : 'B';
+      _sheetSearchValueController.text = r.sheetSearchValue.isNotEmpty ? r.sheetSearchValue : '%message%';
+      _sheetMatchType = r.sheetMatchType.isNotEmpty ? r.sheetMatchType : 'exact';
+      _sheetReverseMatch = r.sheetReverseMatch;
+      _sheetFallbackController.text = r.sheetFallbackReply;
       _targetScope = r.targetScope;
       _specificContacts = List<String>.from(r.specificContacts);
       _ignoredContacts = List<String>.from(r.ignoredContacts);
@@ -99,6 +122,197 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       }
     } else {
       _replyControllers.add(TextEditingController());
+      _sheetTemplateController.text = '%sheet_result%';
+      _sheetMatchColController.text = 'A';
+      _sheetReplyColController.text = 'B';
+      _sheetSearchValueController.text = '%message%';
+    }
+    _initGoogleAccount();
+  }
+
+  Future<void> _initGoogleAccount() async {
+    final email = await GoogleSheetsAuthService.getSavedEmail();
+    if (!mounted) return;
+    setState(() => _googleEmail = email);
+    if (email != null && _sheetIdController.text.trim().isNotEmpty) {
+      _refreshSheetTabs(_sheetIdController.text.trim());
+    }
+  }
+
+  Future<void> _refreshSheetTabs(String sheetIdOrUrl) async {
+    try {
+      final tabs = await GoogleSheetsAuthService.listSheetTabs(sheetIdOrUrl);
+      if (!mounted) return;
+      setState(() => _availableSheetTabs = tabs);
+    } catch (_) {}
+  }
+
+  Future<void> _handleGoogleSignIn({bool switchAccount = false}) async {
+    setState(() => _isGoogleBusy = true);
+    try {
+      final acc = await GoogleSheetsAuthService.signIn(forceAccountPicker: switchAccount);
+      if (!mounted) return;
+      if (acc != null) {
+        setState(() => _googleEmail = acc.email);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Terhubung ke ${acc.email}')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      await GlassmorphismModal.showAlertModal(
+        context: context,
+        title: 'Login Google Gagal',
+        message: 'Pastikan OAuth Android Client ID (com.maoneart.maoneauto) + SHA-1 sudah terdaftar di Google Cloud Console.\n\nDetail: $e',
+        icon: Icons.warning_amber_rounded,
+        iconColor: IosPalette.iosOrange,
+      );
+    } finally {
+      if (mounted) setState(() => _isGoogleBusy = false);
+    }
+  }
+
+  Future<void> _handleGoogleSignOut() async {
+    await GoogleSheetsAuthService.signOut();
+    if (!mounted) return;
+    setState(() {
+      _googleEmail = null;
+      _availableSheetTabs = [];
+    });
+  }
+
+  Future<void> _openDriveSpreadsheetPicker() async {
+    if (_googleEmail == null) {
+      await _handleGoogleSignIn();
+      if (_googleEmail == null) return;
+    }
+
+    setState(() => _isGoogleBusy = true);
+    List<DriveSpreadsheetItem> items = [];
+    String? errorMsg;
+    try {
+      items = await GoogleSheetsAuthService.listSpreadsheets();
+    } catch (e) {
+      errorMsg = e.toString();
+    } finally {
+      if (mounted) setState(() => _isGoogleBusy = false);
+    }
+
+    if (!mounted) return;
+    if (errorMsg != null) {
+      await GlassmorphismModal.showAlertModal(
+        context: context,
+        title: 'Gagal Membuka Google Drive',
+        message: errorMsg,
+        icon: Icons.error_outline_rounded,
+        iconColor: IosPalette.iosRed,
+      );
+      return;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    String query = '';
+
+    final chosen = await showDialog<DriveSpreadsheetItem>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final q = query.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? items
+              : items.where((f) => f.name.toLowerCase().contains(q) || f.id.toLowerCase().contains(q)).toList();
+
+          return Dialog(
+            backgroundColor: isDark ? const Color(0xFF232625) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pilih Google Spreadsheet',
+                      style: TextStyle(
+                        color: isDark ? Colors.white : const Color(0xFF111815),
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      onChanged: (v) => setDialogState(() => query = v),
+                      style: TextStyle(color: isDark ? Colors.white : const Color(0xFF111815)),
+                      decoration: InputDecoration(
+                        hintText: 'Cari nama spreadsheet...',
+                        hintStyle: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
+                        prefixIcon: Icon(Icons.search_rounded, color: isDark ? Colors.white54 : Colors.black45),
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'Tidak ada file Google Sheets ditemukan.',
+                                style: TextStyle(color: isDark ? Colors.white54 : Colors.black54),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) => Divider(height: 1, color: isDark ? Colors.white12 : Colors.black12),
+                              itemBuilder: (_, idx) {
+                                final f = filtered[idx];
+                                return ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                  leading: const Icon(Icons.table_chart_rounded, color: AutoResponderPalette.accentGreen),
+                                  title: Text(
+                                    f.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isDark ? Colors.white : const Color(0xFF111815),
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    f.id,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: isDark ? Colors.white38 : Colors.black45, fontSize: 11.5),
+                                  ),
+                                  onTap: () => Navigator.pop(ctx, f),
+                                );
+                              },
+                            ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('BATAL', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (chosen != null) {
+      setState(() => _sheetIdController.text = chosen.id);
+      await _refreshSheetTabs(chosen.id);
+      if (_availableSheetTabs.isNotEmpty && _sheetNameController.text.trim().isEmpty) {
+        setState(() => _sheetNameController.text = _availableSheetTabs.first);
+      }
     }
   }
 
@@ -109,6 +323,13 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     _aiApiKeyController.dispose();
     _aiModelController.dispose();
     _webhookUrlController.dispose();
+    _sheetTemplateController.dispose();
+    _sheetIdController.dispose();
+    _sheetNameController.dispose();
+    _sheetMatchColController.dispose();
+    _sheetReplyColController.dispose();
+    _sheetSearchValueController.dispose();
+    _sheetFallbackController.dispose();
     for (final c in _replyControllers) {
       c.dispose();
     }
@@ -703,6 +924,15 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       aiModel: _aiModelController.text.trim(),
       aiPrompt: _aiPromptController.text.trim(),
       webhookUrl: _webhookUrlController.text.trim(),
+      sheetTemplate: _sheetTemplateController.text.trim().isEmpty ? '%sheet_result%' : _sheetTemplateController.text.trim(),
+      sheetId: GoogleSheetsAuthService.extractSpreadsheetId(_sheetIdController.text.trim()),
+      sheetName: _sheetNameController.text.trim(),
+      sheetMatchCol: _sheetMatchColController.text.trim().isEmpty ? 'A' : _sheetMatchColController.text.trim().toUpperCase(),
+      sheetReplyCol: _sheetReplyColController.text.trim().isEmpty ? 'B' : _sheetReplyColController.text.trim().toUpperCase(),
+      sheetSearchValue: _sheetSearchValueController.text.trim().isEmpty ? '%message%' : _sheetSearchValueController.text.trim(),
+      sheetMatchType: _sheetMatchType,
+      sheetReverseMatch: _sheetReverseMatch,
+      sheetFallbackReply: _sheetFallbackController.text.trim(),
       targetScope: _targetScope,
       specificContacts: List<String>.from(_specificContacts),
       ignoredContacts: List<String>.from(_ignoredContacts),
@@ -947,6 +1177,15 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       aiModel: _aiModelController.text.trim(),
       aiPrompt: _aiPromptController.text.trim(),
       webhookUrl: _webhookUrlController.text.trim(),
+      sheetTemplate: _sheetTemplateController.text.trim().isEmpty ? '%sheet_result%' : _sheetTemplateController.text.trim(),
+      sheetId: GoogleSheetsAuthService.extractSpreadsheetId(_sheetIdController.text.trim()),
+      sheetName: _sheetNameController.text.trim(),
+      sheetMatchCol: _sheetMatchColController.text.trim().isEmpty ? 'A' : _sheetMatchColController.text.trim().toUpperCase(),
+      sheetReplyCol: _sheetReplyColController.text.trim().isEmpty ? 'B' : _sheetReplyColController.text.trim().toUpperCase(),
+      sheetSearchValue: _sheetSearchValueController.text.trim().isEmpty ? '%message%' : _sheetSearchValueController.text.trim(),
+      sheetMatchType: _sheetMatchType,
+      sheetReverseMatch: _sheetReverseMatch,
+      sheetFallbackReply: _sheetFallbackController.text.trim(),
       targetScope: _targetScope,
       specificContacts: List<String>.from(_specificContacts),
       ignoredContacts: List<String>.from(_ignoredContacts),
@@ -1372,40 +1611,311 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                     ),
                   ),
                 ] else if (_replySource == 'sheets') ...[
+                  Text(
+                    'Mencari pesan masuk di Google Sheet Anda dan membalas dengan nilai sel yang cocok.',
+                    style: TextStyle(color: textSecondary, fontSize: 12.5, height: 1.35),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 1. Templat balasan (gunakan %sheet_result%)
+                  Text(
+                    'Templat balasan (gunakan %sheet_result%)',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
                   Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
                     decoration: BoxDecoration(
                       color: inputBg,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: borderColor),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '📊 Pesan masuk akan dicocokkan dengan data Google Sheet Anda dan membalas dengan nilai sel yang cocok.',
-                          style: TextStyle(color: textSecondary, fontSize: 13, height: 1.4),
+                    child: TextField(
+                      controller: _sheetTemplateController,
+                      maxLines: 3,
+                      minLines: 2,
+                      style: TextStyle(color: textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: '%sheet_result%',
+                        hintStyle: TextStyle(color: textSecondary),
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 2. Akun Google: Masuk / Ganti akun / Keluar (persis Screenshot 221843)
+                  if (_googleEmail == null)
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _isGoogleBusy ? null : () => _handleGoogleSignIn(),
+                        icon: _isGoogleBusy
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AutoResponderPalette.accentGreen),
+                              )
+                            : const Icon(Icons.login_rounded, color: AutoResponderPalette.accentGreen, size: 18),
+                        label: const Text(
+                          'Masuk dengan Akun Google (Cari Sheet)',
+                          style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700),
                         ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(builder: (_) => const SpreadsheetSyncScreen()),
-                            ),
-                            icon: const Icon(Icons.table_chart_rounded, color: AutoResponderPalette.accentGreen, size: 18),
-                            label: const Text(
-                              'Atur & Sinkronisasi Google Sheets',
-                              style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: borderColor),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          side: BorderSide(color: borderColor),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Row(
+                      children: [
+                        OutlinedButton(
+                          onPressed: _isGoogleBusy ? null : () => _handleGoogleSignIn(switchAccount: true),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: borderColor),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('Ganti akun', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: _handleGoogleSignOut,
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: borderColor),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('Keluar', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(_googleEmail!, style: TextStyle(color: textSecondary, fontSize: 12.5)),
+                  ],
+                  const SizedBox(height: 14),
+
+                  // 3. ID Spreadsheet + Ikon pilih dari Google Drive
+                  Text(
+                    'ID Spreadsheet',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: inputBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: TextField(
+                            controller: _sheetIdController,
+                            style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+                            decoration: InputDecoration(
+                              hintText: 'Tempel URL atau ID Spreadsheet',
+                              hintStyle: TextStyle(color: textSecondary, fontSize: 12.5),
+                              border: InputBorder.none,
                             ),
                           ),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Cari Spreadsheet di Google Drive',
+                        onPressed: _isGoogleBusy ? null : _openDriveSpreadsheetPicker,
+                        icon: const Icon(Icons.description_rounded, color: AutoResponderPalette.accentGreen, size: 28),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Pilih spreadsheet Anda dengan Google — atau tempel URL / ID spreadsheet langsung.',
+                    style: TextStyle(color: textSecondary, fontSize: 11.8),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 4. Nama sheet (mis. Pesanan)
+                  Text(
+                    'Nama sheet (mis. Pesanan)',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: inputBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: TextField(
+                            controller: _sheetNameController,
+                            style: TextStyle(color: textPrimary, fontSize: 14),
+                            decoration: InputDecoration(
+                              hintText: 'Kosong = Sheet pertama',
+                              hintStyle: TextStyle(color: textSecondary, fontSize: 13),
+                              border: InputBorder.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_availableSheetTabs.isNotEmpty)
+                        PopupMenuButton<String>(
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AutoResponderPalette.accentGreen),
+                          onSelected: (v) => setState(() => _sheetNameController.text = v),
+                          itemBuilder: (_) => _availableSheetTabs
+                              .map((t) => PopupMenuItem(value: t, child: Text(t)))
+                              .toList(),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 5. Kolom pencocokan (A) & Kolom balasan (B)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Kolom pencocokan', style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: inputBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: TextField(
+                                controller: _sheetMatchColController,
+                                style: TextStyle(color: textPrimary, fontSize: 14.5, fontWeight: FontWeight.w700),
+                                decoration: InputDecoration(hintText: 'A', hintStyle: TextStyle(color: textSecondary), border: InputBorder.none),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Kolom balasan', style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: inputBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: TextField(
+                                controller: _sheetReplyColController,
+                                style: TextStyle(color: textPrimary, fontSize: 14.5, fontWeight: FontWeight.w700),
+                                decoration: InputDecoration(hintText: 'B', hintStyle: TextStyle(color: textSecondary), border: InputBorder.none),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 6. Nilai pencarian (%message%)
+                  Text('Nilai pencarian', style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: TextField(
+                      controller: _sheetSearchValueController,
+                      style: TextStyle(color: textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: '%message%',
+                        hintStyle: TextStyle(color: textSecondary),
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 7. Jenis pencocokan di Sheet
+                  Text('Jenis pencocokan', style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _sheetMatchType,
+                        isExpanded: true,
+                        dropdownColor: isDark ? const Color(0xFF151E19) : Colors.white,
+                        icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AutoResponderPalette.accentGreen),
+                        style: TextStyle(color: textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
+                        items: const [
+                          DropdownMenuItem(value: 'exact', child: Text('Pencocokan sama persis')),
+                          DropdownMenuItem(value: 'pattern', child: Text('Pencocokan pola / mengandung')),
+                          DropdownMenuItem(value: 'similarity', child: Text('Pencocokan kemiripan')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _sheetMatchType = v);
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // 8. Balik arah pencocokan
+                  CheckboxListTile(
+                    value: _sheetReverseMatch,
+                    activeColor: AutoResponderPalette.accentGreen,
+                    checkColor: const Color(0xFF062112),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text('Balik arah pencocokan', style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    subtitle: Text('Apakah nilai sel cocok dengan nilai pencarian?', style: TextStyle(color: textSecondary, fontSize: 11.8)),
+                    onChanged: (v) => setState(() => _sheetReverseMatch = v ?? false),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // 9. Balasan cadangan
+                  Text('Balasan cadangan', style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: TextField(
+                      controller: _sheetFallbackController,
+                      maxLines: 3,
+                      minLines: 2,
+                      style: TextStyle(color: textPrimary, fontSize: 13.5),
+                      decoration: InputDecoration(
+                        hintText: 'Dikirim saat tidak ada baris yang cocok (opsional)',
+                        hintStyle: TextStyle(color: textSecondary, fontSize: 12.5),
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
                     ),
                   ),
                 ] else if (_replySource != 'text')

@@ -931,6 +931,12 @@
 - `lib/screens/sub_rules_screen.dart`: Menggabungkan pohon aturan yang sedang diedit (`liveRootRule`) ke dialog **Loncat ke aturan** agar langsung muncul dan bisa dipilih sebelum aturan disimpan.
 - `lib/screens/add_edit_keyword_reply_screen.dart` & `lib/models/keyword_reply.dart`: Menampilkan form inline **Prompt** (+ `Prompt bawaan` & `{}` tag), **Kunci API**, dan **Model** langsung di kartu `2 Balas dengan` saat memilih ChatGPT / Gemini (serta input **URL Server web** saat memilih Server web).
 
+### 📊 Google Sheets Inline + Login Akun Google & Drive Picker (v1.2.0+78 - 17 Desember 2026)
+- `lib/services/google_sheets_auth_service.dart`: Menambahkan integrasi `google_sign_in` (`drive.readonly` & `spreadsheets.readonly`), ganti akun / keluar, daftar Spreadsheet langsung dari Google Drive, dan daftar tab sheet otomatis via Google Sheets API v4.
+- `lib/screens/add_edit_keyword_reply_screen.dart` & `lib/models/keyword_reply.dart`: Form Google Sheets inline lengkap persis referensi AutoResponder (*Templat `%sheet_result%`*, *Masuk / Ganti akun / Keluar*, *ID Spreadsheet + Drive Picker*, *Nama sheet*, *Kolom A/B*, *Nilai pencarian `%message%`*, *Jenis pencocokan*, *Balik arah pencocokan*, *Balasan cadangan*).
+- `MaoneAutoNotificationService.kt`: Lookup Google Sheets real-time per aturan (Google Sheets API v4 dengan Bearer token OAuth + fallback otomatis ke GViz public CSV agar tetap jalan 24 jam).
+- **Info OAuth Google Cloud**: Package `com.maoneart.maoneauto`, SHA-1 `6A:1A:4E:17:3E:B4:47:8F:60:7F:51:C7:D5:B1:92:E0:FE:58:9B:60`.
+
 ---
 
 ## 📋 Active Tasks / Next Steps
