@@ -888,6 +888,10 @@
 - `lib/services/auto_reply_engine.dart`: Memperbaiki typo `isNotEmpty()` menjadi `.isNotEmpty`.
 - `lib/screens/home_tab.dart` & `lib/screens/tools_tab.dart`: Menghapus semua menu dobel — **Tanggapan Uji / Simulator Chat** kini hanya ada 1 di header Beranda; menu **Kata Kunci**, **Menu Balas**, **Balasan AI**, **Google Sheets**, **Pengaturan**, dan **Tentang Aplikasi** yang dobel dihapus dari body Tab Alat sehingga Tab Alat fokus pada **Pesan Sambutan**, **Aplikasi Terhubung**, **Webhook Server**, dan **Catatan Cepat**.
 
+### 👥 Rapikan Filter Balas Ke & Pencocokan JID Kontak (v1.0.67+68 - 17 Desember 2026)
+- `lib/screens/contacts_tab.dart`: Menghapus opsi **Nomor Tak Dikenal Saja** (`except_phone`), menyisakan 3 target utama yang berfungsi penuh (**Semua Orang**, **Daftar Kontak Saya**, **Kecuali Kontak Tertentu**) beserta fallback otomatis `except_phone -> all`.
+- `MaoneAutoNotificationService.kt`: Memperkuat `isSenderInList` agar juga mencocokkan digit nomor dari WhatsApp `chatJid` (`628xxx@s.whatsapp.net`) selain nama kontak.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

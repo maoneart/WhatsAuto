@@ -343,19 +343,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 }
             }
 
-            // 2d. Filter Target & Pengecualian Kontak
+            // 2d. Filter Target & Pengecualian Kontak (Semua Orang / Daftar Kontak Saya / Kecuali Kontak Tertentu)
             val replyTo = prefs.getString("flutter.reply_to", "all") ?: "all"
             val isPhoneNumber = cleanSender.replace(Regex("[+0-9\\s\\-()]"), "").isEmpty()
-            if (replyTo == "except_phone" && !isPhoneNumber) {
-                processedKeys[messageKey] = now
-                ServiceLogManager.log("👤 Abaikan '$cleanSender': hanya membalas nomor baru (Tak Dikenal)")
-                return
-            }
             if (replyTo == "contacts") {
                 val selectedJson = prefs.getString("flutter.selected_contacts", "[]") ?: "[]"
                 val hasSelectedList = selectedJson.isNotBlank() && selectedJson != "[]"
                 if (hasSelectedList) {
-                    if (!isSenderInList(cleanSender, selectedJson)) {
+                    if (!isSenderInList(cleanSender, selectedJson, chatJid)) {
                         processedKeys[messageKey] = now
                         ServiceLogManager.log("👤 Abaikan '$cleanSender': tidak ada di Daftar Kontak Saya yang dipilih")
                         return
@@ -368,7 +363,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             }
             if (replyTo == "except_contacts") {
                 val excludedJson = prefs.getString("flutter.excluded_contacts", "[]") ?: "[]"
-                if (isSenderInList(cleanSender, excludedJson)) {
+                if (isSenderInList(cleanSender, excludedJson, chatJid)) {
                     processedKeys[messageKey] = now
                     ServiceLogManager.log("🚫 Abaikan '$cleanSender': ada di daftar pengecualian kontak")
                     return
@@ -1494,12 +1489,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         return digits
     }
 
-    private fun isSenderInList(sender: String, listJson: String): Boolean {
+    private fun isSenderInList(sender: String, listJson: String, chatJid: String = ""): Boolean {
         if (listJson.isBlank() || listJson == "[]") return false
         return try {
             val arr = JSONArray(listJson)
             val senderLower = sender.trim().lowercase()
             val senderDigits = normalizePhoneDigits(sender)
+            val jidDigits = Regex("^(\\d{7,15})@s\\.whatsapp\\.net$", RegexOption.IGNORE_CASE)
+                .find(chatJid)?.groupValues?.getOrNull(1)?.let { normalizePhoneDigits(it) } ?: ""
             for (i in 0 until arr.length()) {
                 val entry = arr.optString(i, "").trim()
                 if (entry.isEmpty()) continue
@@ -1512,7 +1509,10 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     return true
                 }
                 val entryDigits = normalizePhoneDigits(phonePart)
-                if (entryDigits.length >= 6 && senderDigits.isNotEmpty() && senderDigits == entryDigits) {
+                if (entryDigits.length >= 6 &&
+                    ((senderDigits.isNotEmpty() && senderDigits == entryDigits) ||
+                        (jidDigits.isNotEmpty() && jidDigits == entryDigits))
+                ) {
                     return true
                 }
             }

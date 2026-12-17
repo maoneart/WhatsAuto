@@ -410,7 +410,8 @@ class _ContactsTabState extends State<ContactsTab> {
   @override
   Widget build(BuildContext context) {
     final p = IosPalette.of(context);
-    final replyTo = widget.settings.replyTo;
+    final rawReplyTo = widget.settings.replyTo;
+    final replyTo = rawReplyTo == 'except_phone' ? 'all' : rawReplyTo;
     final enableGroups = widget.settings.enableGroups;
     final excludedContacts = widget.settings.excludedContacts;
     final selectedContacts = widget.settings.selectedContacts;
@@ -465,15 +466,6 @@ class _ContactsTabState extends State<ContactsTab> {
                 icon: Icons.person_remove_rounded,
                 iconColor: IosPalette.iosOrange,
                 value: 'except_contacts',
-                groupValue: replyTo,
-              ),
-              _buildTargetRow(
-                p: p,
-                title: 'Nomor Tak Dikenal Saja',
-                subtitle: 'Hanya nomor baru yang belum tersimpan',
-                icon: Icons.help_rounded,
-                iconColor: IosPalette.iosPurple,
-                value: 'except_phone',
                 groupValue: replyTo,
               ),
             ],
