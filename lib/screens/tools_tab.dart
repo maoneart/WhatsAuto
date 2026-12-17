@@ -4,12 +4,9 @@ import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../services/storage_service.dart';
 import '../theme/ios_theme.dart';
-import 'ai_reply_screen.dart';
 import 'diagnostic_log_screen.dart';
 import 'quick_notes_screen.dart';
 import 'settings_screen.dart';
-import 'spreadsheet_sync_screen.dart';
-import 'webhook_server_screen.dart';
 import 'welcome_message_screen.dart';
 
 class ToolsTab extends StatefulWidget {
@@ -237,7 +234,7 @@ class _ToolsTabState extends State<ToolsTab> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          const IosSectionHeader('Sapaan & Otomasi Lanjutan', padding: EdgeInsets.fromLTRB(4, 8, 4, 8)),
+          const IosSectionHeader('Sapaan & Utilitas', padding: EdgeInsets.fromLTRB(4, 8, 4, 8)),
           IosGroupedCard(
             children: [
               IosListRow(
@@ -249,38 +246,6 @@ class _ToolsTabState extends State<ToolsTab> {
                   MaterialPageRoute(builder: (_) => const WelcomeMessageScreen()),
                 ),
               ),
-              IosListRow(
-                icon: Icons.auto_awesome_rounded,
-                iconColor: IosPalette.iosPurple,
-                title: 'Balasan AI',
-                subtitle: 'Konfigurasi 9Router & Gemini Cloud',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const AiReplyScreen()),
-                ),
-              ),
-              IosListRow(
-                icon: Icons.table_chart_rounded,
-                iconColor: IosPalette.iosBlue,
-                title: 'Google Sheets',
-                subtitle: 'Sinkronisasi katalog lembar kerja',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SpreadsheetSyncScreen()),
-                ),
-              ),
-              IosListRow(
-                icon: Icons.public_rounded,
-                iconColor: IosPalette.iosIndigo,
-                title: 'Webhook Server',
-                subtitle: 'Integrasi HTTP backend port 8085',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const WebhookServerScreen()),
-                ),
-              ),
-            ],
-          ),
-          const IosSectionHeader('Utilitas & Diagnostik', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
-          IosGroupedCard(
-            children: [
               IosListRow(
                 icon: Icons.apps_rounded,
                 iconColor: IosPalette.accent,

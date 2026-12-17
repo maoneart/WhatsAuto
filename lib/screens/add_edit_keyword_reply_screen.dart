@@ -6,6 +6,7 @@ import '../widgets/autoresponder_rule_card.dart';
 import '../widgets/glassmorphism_modal.dart';
 import 'rule_when_screen.dart';
 import 'rule_who_screen.dart';
+import 'spreadsheet_sync_screen.dart';
 import 'sub_rules_screen.dart';
 
 class AddEditKeywordReplyScreen extends StatefulWidget {
@@ -1368,6 +1369,43 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                         hintStyle: TextStyle(color: textSecondary, fontSize: 13),
                         border: InputBorder.none,
                       ),
+                    ),
+                  ),
+                ] else if (_replySource == 'sheets') ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '📊 Pesan masuk akan dicocokkan dengan data Google Sheet Anda dan membalas dengan nilai sel yang cocok.',
+                          style: TextStyle(color: textSecondary, fontSize: 13, height: 1.4),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const SpreadsheetSyncScreen()),
+                            ),
+                            icon: const Icon(Icons.table_chart_rounded, color: AutoResponderPalette.accentGreen, size: 18),
+                            label: const Text(
+                              'Atur & Sinkronisasi Google Sheets',
+                              style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(color: borderColor),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ] else if (_replySource != 'text')
