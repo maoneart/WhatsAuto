@@ -30,6 +30,10 @@ class AddEditKeywordReplyScreen extends StatefulWidget {
 
 class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
   final TextEditingController _keywordController = TextEditingController();
+  final TextEditingController _aiPromptController = TextEditingController();
+  final TextEditingController _aiApiKeyController = TextEditingController();
+  final TextEditingController _aiModelController = TextEditingController();
+  final TextEditingController _webhookUrlController = TextEditingController();
   final List<TextEditingController> _replyControllers = [];
   int _activeReplyIndex = 0;
 
@@ -68,6 +72,12 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
           : (r.useWebhook
               ? 'webhook'
               : (r.useGoogleSheets ? 'sheets' : (r.useAiReply ? 'gemini' : 'text')));
+      _aiPromptController.text = r.aiPrompt;
+      _aiApiKeyController.text = r.aiApiKey;
+      _aiModelController.text = r.aiModel.isNotEmpty
+          ? r.aiModel
+          : (_replySource == 'chatgpt' ? 'gpt-4o-mini' : (_replySource == 'gemini' ? 'gemini-2.5-flash' : ''));
+      _webhookUrlController.text = r.webhookUrl;
       _targetScope = r.targetScope;
       _specificContacts = List<String>.from(r.specificContacts);
       _ignoredContacts = List<String>.from(r.ignoredContacts);
@@ -94,6 +104,10 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
   @override
   void dispose() {
     _keywordController.dispose();
+    _aiPromptController.dispose();
+    _aiApiKeyController.dispose();
+    _aiModelController.dispose();
+    _webhookUrlController.dispose();
     for (final c in _replyControllers) {
       c.dispose();
     }
@@ -119,8 +133,9 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
   }
 
   void _insertTag(String tag) {
-    final idx = _activeReplyIndex.clamp(0, _replyControllers.length - 1);
-    final ctrl = _replyControllers[idx];
+    final TextEditingController ctrl = (_replySource == 'chatgpt' || _replySource == 'gemini')
+        ? _aiPromptController
+        : _replyControllers[_activeReplyIndex.clamp(0, _replyControllers.length - 1)];
     final text = ctrl.text;
     final sel = ctrl.selection;
     if (sel.start >= 0 && sel.end >= 0) {
@@ -626,7 +641,14 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
     );
 
     if (picked != null) {
-      setState(() => _replySource = picked);
+      setState(() {
+        _replySource = picked;
+        if (picked == 'chatgpt' && (_aiModelController.text.trim().isEmpty || _aiModelController.text.contains('gemini'))) {
+          _aiModelController.text = 'gpt-4o-mini';
+        } else if (picked == 'gemini' && (_aiModelController.text.trim().isEmpty || _aiModelController.text.contains('gpt'))) {
+          _aiModelController.text = 'gemini-2.5-flash';
+        }
+      });
     }
   }
 
@@ -676,6 +698,10 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       useWebhook: _replySource == 'webhook',
       useGoogleSheets: _replySource == 'sheets',
       replySource: _replySource,
+      aiApiKey: _aiApiKeyController.text.trim(),
+      aiModel: _aiModelController.text.trim(),
+      aiPrompt: _aiPromptController.text.trim(),
+      webhookUrl: _webhookUrlController.text.trim(),
       targetScope: _targetScope,
       specificContacts: List<String>.from(_specificContacts),
       ignoredContacts: List<String>.from(_ignoredContacts),
@@ -916,6 +942,10 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       useWebhook: _replySource == 'webhook',
       useGoogleSheets: _replySource == 'sheets',
       replySource: _replySource,
+      aiApiKey: _aiApiKeyController.text.trim(),
+      aiModel: _aiModelController.text.trim(),
+      aiPrompt: _aiPromptController.text.trim(),
+      webhookUrl: _webhookUrlController.text.trim(),
       targetScope: _targetScope,
       specificContacts: List<String>.from(_specificContacts),
       ignoredContacts: List<String>.from(_ignoredContacts),
@@ -1195,7 +1225,152 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                if (_replySource != 'text')
+                if (_replySource == 'chatgpt' || _replySource == 'gemini') ...[
+                  Text(
+                    _replySource == 'chatgpt'
+                        ? 'ChatGPT menulis balasan sesuai instruksi Anda.'
+                        : 'Gemini menulis balasan sesuai instruksi Anda.',
+                    style: TextStyle(color: textSecondary, fontSize: 12.5, height: 1.35),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _replySource == 'chatgpt' ? 'ChatGPT prompt' : 'Gemini prompt',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: TextField(
+                      controller: _aiPromptController,
+                      maxLines: 5,
+                      minLines: 3,
+                      style: TextStyle(color: textPrimary, fontSize: 14.5, height: 1.4),
+                      decoration: InputDecoration(
+                        hintText: 'Tulis instruksi / peran AI untuk membalas pesan ini...',
+                        hintStyle: TextStyle(color: textSecondary, fontSize: 13.5),
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: _openTagPickerSheet,
+                        borderRadius: BorderRadius.circular(10),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('{}', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w800, fontSize: 14)),
+                              SizedBox(width: 6),
+                              Text('Nama, tanggal...', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w600, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      InkWell(
+                        onTap: () {
+                          setState(() {
+                            _aiPromptController.text =
+                                'Anda adalah asisten WhatsApp ramah. Jawab pesan dari %name% secara singkat, jelas, dan sopan dalam bahasa Indonesia.';
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(10),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.auto_fix_high_rounded, color: AutoResponderPalette.accentGreen, size: 16),
+                              SizedBox(width: 5),
+                              Text('Prompt bawaan', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w600, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Kunci API',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: TextField(
+                      controller: _aiApiKeyController,
+                      style: TextStyle(color: textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: _replySource == 'chatgpt'
+                            ? 'sk-... (kosong = pakai pengaturan AI global)'
+                            : 'AIza... (kosong = pakai pengaturan AI global)',
+                        hintStyle: TextStyle(color: textSecondary, fontSize: 13),
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Model',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: TextField(
+                      controller: _aiModelController,
+                      style: TextStyle(color: textPrimary, fontSize: 14.5, fontWeight: FontWeight.w600),
+                      decoration: InputDecoration(
+                        hintText: _replySource == 'chatgpt' ? 'gpt-4o-mini' : 'gemini-2.5-flash',
+                        hintStyle: TextStyle(color: textSecondary, fontSize: 13.5),
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                ] else if (_replySource == 'webhook') ...[
+                  Text(
+                    'URL Server web (Opsional)',
+                    style: TextStyle(color: textPrimary, fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: TextField(
+                      controller: _webhookUrlController,
+                      style: TextStyle(color: textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: 'https://... (kosong = pakai URL Webhook global)',
+                        hintStyle: TextStyle(color: textSecondary, fontSize: 13),
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                ] else if (_replySource != 'text')
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),

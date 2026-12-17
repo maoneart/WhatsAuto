@@ -926,6 +926,11 @@
 - `lib/screens/sub_rules_screen.dart`: Menambahkan tab **Loncat ke aturan** + dialog pohon pencarian berindentasi (`Teks atau ID`, badge `Aturan ini`) untuk melompatkan sesi cabang ke aturan lain.
 - `MaoneAutoNotificationService.kt` & `auto_reply_engine.dart`: Menghidupkan pengecekan `scheduleDays`, `scheduleAllDay`, `phoneStates` (via `PowerManager`/`KeyguardManager`/`BatteryManager`/`AudioManager`/`NotificationManager`), dan `jumpToRulePath`.
 
+### 🤖 Inline API Key, Model & Prompt untuk ChatGPT / Gemini / Webhook + Fix `%name%` & Loncat Aturan (v1.1.7+76 - 17 Desember 2026)
+- `MaoneAutoNotificationService.kt`: Mendukung penuh format `%name%`, `%time%`, `%date%`, `%day%`, `%message%` dengan nama kontak / nama WA / nomor HP asli; `queryAi` mendukung override per-aturan (OpenAI ChatGPT resmi `api.openai.com`, Gemini API resmi dengan model dinamis, dan fallback 9Router lokal).
+- `lib/screens/sub_rules_screen.dart`: Menggabungkan pohon aturan yang sedang diedit (`liveRootRule`) ke dialog **Loncat ke aturan** agar langsung muncul dan bisa dipilih sebelum aturan disimpan.
+- `lib/screens/add_edit_keyword_reply_screen.dart` & `lib/models/keyword_reply.dart`: Menampilkan form inline **Prompt** (+ `Prompt bawaan` & `{}` tag), **Kunci API**, dan **Model** langsung di kartu `2 Balas dengan` saat memilih ChatGPT / Gemini (serta input **URL Server web** saat memilih Server web).
+
 ---
 
 ## 📋 Active Tasks / Next Steps

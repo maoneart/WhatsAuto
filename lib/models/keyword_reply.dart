@@ -10,6 +10,10 @@ class KeywordReply {
   bool useWebhook; // Opsi balasan: Web Server / Webhook
   bool useGoogleSheets; // Opsi balasan: Google Sheets
   String replySource; // 'text', 'chatgpt', 'gemini', 'sheets', 'webhook', 'ignore'
+  String aiApiKey; // Kunci API khusus aturan (ChatGPT / Gemini)
+  String aiModel; // Model AI khusus aturan (misal: gpt-4o-mini, gemini-2.5-flash)
+  String aiPrompt; // Prompt instruksi khusus aturan
+  String webhookUrl; // URL Server web khusus aturan (opsional, fallback ke global)
   String targetScope; // 'all', 'individual', 'group'
   List<String> specificContacts; // Kontak tertentu (kosong = semua orang)
   List<String> ignoredContacts; // Kontak yang diabaikan (tidak pernah dibalas aturan ini)
@@ -39,6 +43,10 @@ class KeywordReply {
     this.useWebhook = false,
     this.useGoogleSheets = false,
     String? replySource,
+    this.aiApiKey = '',
+    this.aiModel = '',
+    this.aiPrompt = '',
+    this.webhookUrl = '',
     this.targetScope = 'all',
     List<String>? specificContacts,
     List<String>? ignoredContacts,
@@ -91,6 +99,10 @@ class KeywordReply {
         'useWebhook': useWebhook || replySource == 'webhook',
         'useGoogleSheets': useGoogleSheets || replySource == 'sheets',
         'replySource': replySource,
+        if (aiApiKey.isNotEmpty) 'aiApiKey': aiApiKey,
+        if (aiModel.isNotEmpty) 'aiModel': aiModel,
+        if (aiPrompt.isNotEmpty) 'aiPrompt': aiPrompt,
+        if (webhookUrl.isNotEmpty) 'webhookUrl': webhookUrl,
         'targetScope': targetScope,
         if (specificContacts.isNotEmpty) 'specificContacts': specificContacts,
         if (ignoredContacts.isNotEmpty) 'ignoredContacts': ignoredContacts,
@@ -142,6 +154,10 @@ class KeywordReply {
       useWebhook: json['useWebhook'] ?? false,
       useGoogleSheets: json['useGoogleSheets'] ?? false,
       replySource: json['replySource']?.toString(),
+      aiApiKey: (json['aiApiKey'] ?? '').toString(),
+      aiModel: (json['aiModel'] ?? '').toString(),
+      aiPrompt: (json['aiPrompt'] ?? '').toString(),
+      webhookUrl: (json['webhookUrl'] ?? '').toString(),
       targetScope: (json['targetScope'] ?? 'all').toString(),
       specificContacts: (json['specificContacts'] as List<dynamic>?)
               ?.map((e) => e.toString().trim())

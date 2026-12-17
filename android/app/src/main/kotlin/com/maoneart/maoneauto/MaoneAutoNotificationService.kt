@@ -730,21 +730,30 @@ class MaoneAutoNotificationService : NotificationListenerService() {
         }
     }
 
-    private fun queryAi(sender: String, message: String, prefs: android.content.SharedPreferences): String? {
-        val provider = prefs.getString("flutter.ai_provider", "9router") ?: "9router"
-        val apiKey = prefs.getString("flutter.ai_api_key", "") ?: ""
-        val customPrompt = prefs.getString("flutter.ai_custom_prompt", "") ?: ""
-        val systemPrompt = if (customPrompt.isNotBlank()) customPrompt else "Anda adalah asisten WhatsApp cerdas MaoneAuto. Jawab pertanyaan pengguna dengan ramah, informatif, ringkas, dan jelas dalam bahasa Indonesia."
+    private fun queryAi(
+        sender: String,
+        message: String,
+        prefs: android.content.SharedPreferences,
+        overrideProvider: String = "",
+        overrideApiKey: String = "",
+        overrideModel: String = "",
+        overridePrompt: String = ""
+    ): String? {
+        val provider = overrideProvider.ifBlank { prefs.getString("flutter.ai_provider", "9router") ?: "9router" }.lowercase()
+        val apiKey = overrideApiKey.ifBlank { prefs.getString("flutter.ai_api_key", "") ?: "" }.trim()
+        val customPrompt = overridePrompt.ifBlank { prefs.getString("flutter.ai_custom_prompt", "") ?: "" }.trim()
+        val systemPrompt = if (customPrompt.isNotBlank()) formatTags(customPrompt, sender, message) else "Anda adalah asisten WhatsApp cerdas MaoneAuto. Jawab pertanyaan pengguna dengan ramah, informatif, ringkas, dan jelas dalam bahasa Indonesia."
 
         return try {
             if (provider == "gemini") {
                 if (apiKey.isBlank()) return null
-                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey"
+                val modelName = overrideModel.ifBlank { "gemini-2.5-flash" }.trim()
+                val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent?key=$apiKey"
                 val url = java.net.URL(endpoint)
                 val conn = url.openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
+                conn.connectTimeout = 12000
+                conn.readTimeout = 12000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
 
@@ -774,20 +783,21 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     Log.e(TAG, "Gemini API Error ${conn.responseCode}: $err")
                 }
             } else {
-                // Default: 9Router AI Gateway (Local port 20128)
-                val endpoint = "http://127.0.0.1:20128/v1/chat/completions"
+                val useOpenAiOfficial = (provider == "chatgpt" || provider == "openai") && apiKey.isNotBlank()
+                val endpoint = if (useOpenAiOfficial) "https://api.openai.com/v1/chat/completions" else "http://127.0.0.1:20128/v1/chat/completions"
+                val modelName = overrideModel.ifBlank { if (useOpenAiOfficial) "gpt-4o-mini" else "ag/gemini-3.6-flash-low" }.trim()
                 val url = java.net.URL(endpoint)
                 val conn = url.openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
+                conn.connectTimeout = 12000
+                conn.readTimeout = 12000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 val token = if (apiKey.isNotBlank()) apiKey else "sk-4b367e54ce7fe396-pncx8h-438a2784"
                 conn.setRequestProperty("Authorization", "Bearer $token")
 
                 val payload = JSONObject().apply {
-                    put("model", "ag/gemini-3.6-flash-low")
+                    put("model", modelName)
                     val messages = JSONArray().apply {
                         put(JSONObject().apply {
                             put("role", "system")
@@ -1280,9 +1290,12 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     return null
                 }
                 if (replySource == "webhook") {
-                    val webhookUrl = prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
-                        prefs.getString("server_webhook_url", "") ?: ""
-                    } ?: ""
+                    val ruleUrl = rule.optString("webhookUrl", "").trim()
+                    val webhookUrl = ruleUrl.ifEmpty {
+                        prefs.getString("flutter.server_webhook_url", "")?.ifEmpty {
+                            prefs.getString("server_webhook_url", "") ?: ""
+                        } ?: ""
+                    }
                     val hookRep = queryWebhook(webhookUrl, sender, cleanMsg)
                     if (!hookRep.isNullOrBlank()) {
                         updateRuleSession()
@@ -1291,7 +1304,15 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                     return null
                 }
                 if (replySource == "chatgpt" || replySource == "gemini") {
-                    val aiRep = queryAi(sender, cleanMsg, prefs)
+                    val aiRep = queryAi(
+                        sender = sender,
+                        message = cleanMsg,
+                        prefs = prefs,
+                        overrideProvider = replySource,
+                        overrideApiKey = rule.optString("aiApiKey", ""),
+                        overrideModel = rule.optString("aiModel", ""),
+                        overridePrompt = rule.optString("aiPrompt", "")
+                    )
                     if (!aiRep.isNullOrBlank()) {
                         updateRuleSession()
                         return formatTags(aiRep, sender, cleanMsg)
