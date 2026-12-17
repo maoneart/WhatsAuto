@@ -628,6 +628,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 "tanggal" to currentTanggal,
                 "date" to currentTanggal,
                 "hari" to currentHari,
+                "day" to currentHari,
                 "pesan" to incomingMessage,
                 "message" to incomingMessage
             )
@@ -636,6 +637,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             for ((tag, value) in tagMap) {
                 rep = rep.replace("{{$tag}}", value, ignoreCase = true)
                 rep = rep.replace("{$tag}", value, ignoreCase = true)
+                rep = rep.replace("%$tag%", value, ignoreCase = true)
             }
             return rep
         } catch (_: Throwable) {
