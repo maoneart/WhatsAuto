@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/ios_theme.dart';
+import '../widgets/autoresponder_rule_card.dart';
 import '../widgets/glassmorphism_modal.dart';
 
 class DiagnosticLogScreen extends StatefulWidget {
@@ -10,507 +12,476 @@ class DiagnosticLogScreen extends StatefulWidget {
   State<DiagnosticLogScreen> createState() => _DiagnosticLogScreenState();
 }
 
-class _DiagnosticLogScreenState extends State<DiagnosticLogScreen> {
+class _DiagnosticLogScreenState extends State<DiagnosticLogScreen> with SingleTickerProviderStateMixin {
   static const MethodChannel _platformChannel = MethodChannel('com.maoneart.maoneauto/service');
 
-  List<String> _logs = [];
+  late final TabController _tabController;
+  List<String> _liveLogs = [];
+  List<Map<String, dynamic>> _dbLogs = [];
+  Map<String, dynamic> _stats = {};
   bool _isLoading = true;
   bool _isNotificationPermissionGranted = false;
   bool _isListenerConnected = false;
   Timer? _pollingTimer;
 
-  final TextEditingController _testMessageController = TextEditingController(text: 'hay');
-  String _simulationResult = '';
-  bool _isSimulating = false;
-
   @override
   void initState() {
     super.initState();
-    _fetchStatusAndLogs();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      _fetchLogsOnly();
-    });
+    _tabController = TabController(length: 2, vsync: this);
+    _fetchAll();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (_) => _fetchLiveOnly());
   }
 
   @override
   void dispose() {
     _pollingTimer?.cancel();
-    _testMessageController.dispose();
+    _tabController.dispose();
     super.dispose();
   }
 
-  Future<void> _fetchStatusAndLogs() async {
+  Future<void> _fetchAll() async {
     try {
-      final bool isEnabled = await _platformChannel.invokeMethod('isNotificationServiceEnabled') ?? false;
-      final bool isConnected = await _platformChannel.invokeMethod('isListenerConnected') ?? false;
-      final List<dynamic>? rawLogs = await _platformChannel.invokeMethod('getServiceLogs');
+      final isEnabled = await _platformChannel.invokeMethod<bool>('isNotificationServiceEnabled') ?? false;
+      final isConnected = await _platformChannel.invokeMethod<bool>('isListenerConnected') ?? false;
+      final rawLive = await _platformChannel.invokeMethod<List<dynamic>>('getServiceLogs');
+      final rawStats = await _platformChannel.invokeMethod<Map<dynamic, dynamic>>('getReplyStats');
+      final rawDbLogs = await _platformChannel.invokeMethod<List<dynamic>>('getReplyLogs', {'limit': 120});
 
-      if (mounted) {
-        setState(() {
-          _isNotificationPermissionGranted = isEnabled;
-          _isListenerConnected = isConnected;
-          _logs = rawLogs?.map((e) => e.toString()).toList() ?? [];
-          _isLoading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _isNotificationPermissionGranted = isEnabled;
+        _isListenerConnected = isConnected;
+        _liveLogs = rawLive?.map((e) => e.toString()).toList() ?? [];
+        _stats = rawStats != null ? Map<String, dynamic>.from(rawStats) : {};
+        _dbLogs = rawDbLogs?.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() ?? [];
+        _isLoading = false;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _fetchLogsOnly() async {
+  Future<void> _fetchLiveOnly() async {
     try {
-      final bool isConnected = await _platformChannel.invokeMethod('isListenerConnected') ?? false;
-      final List<dynamic>? rawLogs = await _platformChannel.invokeMethod('getServiceLogs');
-
-      if (mounted) {
-        setState(() {
-          _isListenerConnected = isConnected;
-          _logs = rawLogs?.map((e) => e.toString()).toList() ?? [];
-        });
-      }
+      final isConnected = await _platformChannel.invokeMethod<bool>('isListenerConnected') ?? false;
+      final rawLive = await _platformChannel.invokeMethod<List<dynamic>>('getServiceLogs');
+      if (!mounted) return;
+      setState(() {
+        _isListenerConnected = isConnected;
+        _liveLogs = rawLive?.map((e) => e.toString()).toList() ?? [];
+      });
     } catch (_) {}
   }
 
-  Future<void> _clearLogs() async {
-    try {
-      await _platformChannel.invokeMethod('clearServiceLogs');
-      setState(() {
-        _logs.clear();
-      });
-    } catch (_) {}
+  Future<void> _clearDbLogs() async {
+    final ok = await GlassmorphismModal.showConfirmModal(
+      context: context,
+      title: 'Hapus Riwayat Balasan?',
+      message: 'Semua riwayat balasan permanen & statistik di database SQLite akan dibersihkan.',
+      confirmText: 'Hapus',
+      confirmColor: IosPalette.iosRed,
+      icon: Icons.delete_sweep_rounded,
+    );
+    if (ok == true) {
+      await _platformChannel.invokeMethod('clearReplyLogs');
+      await _fetchAll();
+    }
+  }
+
+  Future<void> _clearLiveLogs() async {
+    await _platformChannel.invokeMethod('clearServiceLogs');
+    if (mounted) setState(() => _liveLogs.clear());
   }
 
   Future<void> _reconnectService() async {
-    try {
-      await _platformChannel.invokeMethod('rebindService');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Meminta Android menyambungkan ulang listener notifikasi...'),
-          backgroundColor: Color(0xFF00A884),
-          duration: Duration(seconds: 2),
-        ),
-      );
-      await Future.delayed(const Duration(milliseconds: 600));
-      _fetchStatusAndLogs();
-    } catch (_) {}
+    await _platformChannel.invokeMethod('rebindService');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Menyambungkan ulang layanan notifikasi...')),
+    );
+    await Future.delayed(const Duration(seconds: 1));
+    await _fetchAll();
   }
 
-  Future<void> _runSimulation(String text) async {
-    setState(() {
-      _isSimulating = true;
-      _simulationResult = '';
-    });
-
-    try {
-      final String? reply = await _platformChannel.invokeMethod('simulateTestMessage', {
-        'sender': 'Penguji WA',
-        'message': text,
-      });
-
-      setState(() {
-        _simulationResult = reply ?? 'Tidak ada respon.';
-        _isSimulating = false;
-      });
-      _fetchLogsOnly();
-    } catch (e) {
-      setState(() {
-        _simulationResult = 'Error simulasi: $e';
-        _isSimulating = false;
-      });
-    }
+  String _formatTs(int ms) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerColor = isDark ? AutoResponderPalette.headerDark : AutoResponderPalette.headerLight;
+    final bgColor = isDark ? AutoResponderPalette.bgDark : AutoResponderPalette.bgLight;
+
     return Scaffold(
-      backgroundColor: const Color(0xFF0B141B),
+      backgroundColor: bgColor,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF111B21),
+        backgroundColor: headerColor,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         title: const Text(
-          'Live Monitor & Log Diagnostik',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.white),
+          'Statistik & Live Monitor',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18),
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-            tooltip: 'Segarkan Log',
-            onPressed: _fetchStatusAndLogs,
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined, color: Colors.white70),
-            tooltip: 'Hapus Log',
-            onPressed: () {
-              GlassmorphismModal.showConfirmModal(
-                context: context,
-                title: 'Hapus Seluruh Log',
-                message: 'Apakah Anda ingin membersihkan seluruh rekaman log diagnostik?',
-                confirmText: 'Bersihkan',
-                cancelText: 'Batal',
-                confirmColor: Colors.redAccent,
-                icon: Icons.delete_outline,
-              ).then((confirmed) {
-                if (confirmed == true) {
-                  _clearLogs();
-                }
-              });
-            },
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+            tooltip: 'Muat ulang',
+            onPressed: _fetchAll,
           ),
         ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF00A884)))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Status Grid
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildStatusCard(
-                          title: 'Izin Notifikasi',
-                          subtitle: _isNotificationPermissionGranted ? 'AKTIF DI SISTEM' : 'BELUM AKTIF',
-                          icon: _isNotificationPermissionGranted ? Icons.check_circle_rounded : Icons.cancel_rounded,
-                          color: _isNotificationPermissionGranted ? const Color(0xFF00A884) : const Color(0xFFEF4444),
-                          onTap: () {
-                            _platformChannel.invokeMethod('openNotificationSettings');
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildStatusCard(
-                          title: 'Listener Background',
-                          subtitle: _isListenerConnected ? 'TERHUBUNG' : 'TERPUTUS',
-                          icon: _isListenerConnected ? Icons.sensors_rounded : Icons.sensors_off_rounded,
-                          color: _isListenerConnected ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-                          onTap: _reconnectService,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-
-                  if (!_isNotificationPermissionGranted || !_isListenerConnected)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF23180F),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.5)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.info_outline, color: Color(0xFFF59E0B), size: 18),
-                              SizedBox(width: 8),
-                              Text(
-                                'Petunjuk Mengaktifkan Akses:',
-                                style: TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            '1. Buka "Pengaturan Akses Notifikasi" lalu pastikan sakelar MaoneAuto menyala.\n2. Jika tombol sakelar abu-abu (Android 13+), buka Info Aplikasi -> titik 3 (⋮) pojok kanan atas -> pilih "Izinkan setelan yang dibatasi".\n3. Jika izin sudah nyala tapi Listener Terputus, matikan sakelar MaoneAuto lalu hidupkan kembali.',
-                            style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.35),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 36,
-                                  child: ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF00A884),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                    ),
-                                    icon: const Icon(Icons.settings, size: 15, color: Colors.white),
-                                    label: const Text('Buka Pengaturan', style: TextStyle(fontSize: 11.5, color: Colors.white)),
-                                    onPressed: () => _platformChannel.invokeMethod('openNotificationSettings'),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: SizedBox(
-                                  height: 36,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      side: BorderSide(color: const Color(0xFF00A884).withOpacity(0.5)),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                    ),
-                                    icon: const Icon(Icons.refresh, size: 15, color: Color(0xFF00A884)),
-                                    label: const Text('Konek Ulang', style: TextStyle(fontSize: 11.5, color: Color(0xFF00A884))),
-                                    onPressed: _reconnectService,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-
-                  // 2. Kotak Uji Langsung Pesan Masuk (Native Test Runner)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF111B21),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFF00A884).withOpacity(0.25)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.science_outlined, color: Color(0xFF00A884), size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'Uji Simulasi Logika Balasan',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Kirim kata kunci langsung ke background engine untuk memverifikasi apakah aturan terdeteksi:',
-                          style: TextStyle(color: Colors.white60, fontSize: 12),
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _buildQuickTestChip('hay'),
-                            _buildQuickTestChip('menu'),
-                            _buildQuickTestChip('ass'),
-                            _buildQuickTestChip('halo'),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _testMessageController,
-                                style: const TextStyle(color: Colors.white, fontSize: 13),
-                                decoration: InputDecoration(
-                                  hintText: 'Ketik pesan tes...',
-                                  hintStyle: TextStyle(color: Colors.white.withOpacity(0.35)),
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  filled: true,
-                                  fillColor: const Color(0xFF0B141B),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                    borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              height: 38,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF00A884),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                                ),
-                                onPressed: _isSimulating ? null : () => _runSimulation(_testMessageController.text.trim()),
-                                child: _isSimulating
-                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                    : const Text('Tes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_simulationResult.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F2620),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: const Color(0xFF00A884).withOpacity(0.4)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('Hasil Respon Bot:', style: TextStyle(fontSize: 11, color: Color(0xFF00A884), fontWeight: FontWeight.bold)),
-                                const SizedBox(height: 4),
-                                Text(_simulationResult, style: const TextStyle(fontSize: 12.5, color: Colors.white, height: 1.3)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-
-                  // 3. Live Log Terminal View
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.terminal_rounded, color: Color(0xFF38BDF8), size: 18),
-                          SizedBox(width: 8),
-                          Text(
-                            'Live Terminal Log',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF38BDF8).withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '${_logs.length} entri',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8), fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-
-                  Container(
-                    width: double.infinity,
-                    constraints: const BoxConstraints(minHeight: 220),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF050B0E),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white.withOpacity(0.08)),
-                    ),
-                    child: _logs.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 36),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.inbox_outlined, color: Colors.white.withOpacity(0.2), size: 36),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Belum ada aktivitas notifikasi tercatat.\nKirim pesan WhatsApp dari HP lain untuk melihat log real-time di sini.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 12, height: 1.4),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : ListView.separated(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: _logs.reversed.length,
-                            separatorBuilder: (_, __) => Divider(color: Colors.white.withOpacity(0.06), height: 10),
-                            itemBuilder: (context, index) {
-                              final line = _logs.reversed.elementAt(index);
-                              Color textColor = Colors.white70;
-                              if (line.contains('✅') || line.contains('TERKIRIM')) {
-                                textColor = const Color(0xFF4ADE80);
-                              } else if (line.contains('❌') || line.contains('Error') || line.contains('Gagal')) {
-                                textColor = const Color(0xFFF87171);
-                              } else if (line.contains('⚠️') || line.contains('Abaikan') || line.contains('diabaikan')) {
-                                textColor = const Color(0xFFFBBF24);
-                              } else if (line.contains('📩') || line.contains('Notif masuk')) {
-                                textColor = const Color(0xFF38BDF8);
-                              } else if (line.contains('🧪')) {
-                                textColor = const Color(0xFFA78BFA);
-                              }
-
-                              return Text(
-                                line,
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 11.5,
-                                  color: textColor,
-                                  height: 1.35,
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-    );
-  }
-
-  Widget _buildQuickTestChip(String keyword) {
-    return ActionChip(
-      label: Text(keyword, style: const TextStyle(fontSize: 11.5, color: Colors.white)),
-      backgroundColor: const Color(0xFF1A2730),
-      side: BorderSide(color: const Color(0xFF00A884).withOpacity(0.3)),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-      onPressed: () {
-        _testMessageController.text = keyword;
-        _runSimulation(keyword);
-      },
-    );
-  }
-
-  Widget _buildStatusCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF111B21),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withOpacity(0.35)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 18),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11.5, color: Colors.white70),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: color),
-            ),
+        bottom: TabBar(
+          controller: _tabController,
+          indicatorColor: AutoResponderPalette.accentGreen,
+          indicatorWeight: 3,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white60,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+          tabs: const [
+            Tab(text: 'Statistik & Riwayat'),
+            Tab(text: 'Live Monitor'),
           ],
         ),
       ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: AutoResponderPalette.accentGreen))
+          : TabBarView(
+              controller: _tabController,
+              children: [
+                _buildAnalyticsTab(isDark),
+                _buildLiveMonitorTab(isDark),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildAnalyticsTab(bool isDark) {
+    final cardBg = isDark ? AutoResponderPalette.cardDark : AutoResponderPalette.cardLight;
+    final borderColor = isDark ? AutoResponderPalette.borderDark : AutoResponderPalette.borderLight;
+    final textPrimary = isDark ? Colors.white : const Color(0xFF111815);
+    final textSecondary = isDark ? Colors.white60 : Colors.black54;
+
+    final today = (_stats['todayReplies'] as num?)?.toInt() ?? 0;
+    final week = (_stats['weekReplies'] as num?)?.toInt() ?? 0;
+    final total = (_stats['totalReplies'] as num?)?.toInt() ?? 0;
+    final contacts = (_stats['uniqueContacts'] as num?)?.toInt() ?? 0;
+    final topRules = (_stats['topRules'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList();
+
+    return RefreshIndicator(
+      color: AutoResponderPalette.accentGreen,
+      onRefresh: _fetchAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+        children: [
+          // 4 Kartu Statistik Bento
+          GridView.count(
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 1.9,
+            children: [
+              _statTile('Hari Ini', '$today', Icons.today_rounded, AutoResponderPalette.accentGreen, cardBg, borderColor, textPrimary, textSecondary),
+              _statTile('7 Hari Terakhir', '$week', Icons.date_range_rounded, IosPalette.iosBlue, cardBg, borderColor, textPrimary, textSecondary),
+              _statTile('Total Balasan', '$total', Icons.bolt_rounded, IosPalette.iosOrange, cardBg, borderColor, textPrimary, textSecondary),
+              _statTile('Kontak di DB', '$contacts', Icons.storage_rounded, IosPalette.iosTeal, cardBg, borderColor, textPrimary, textSecondary),
+            ],
+          ),
+
+          if (topRules.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            Text(
+              'Aturan Terpopuler',
+              style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 15),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor),
+              ),
+              child: Column(
+                children: topRules.map((r) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.local_offer_outlined, size: 16, color: AutoResponderPalette.accentGreen),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            (r['trigger'] ?? '*').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: isDark ? AutoResponderPalette.pillBgDark : AutoResponderPalette.pillBgLight,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '${r['count']}×',
+                            style: const TextStyle(
+                              color: AutoResponderPalette.accentGreen,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Riwayat Balasan (${_dbLogs.length})',
+                  style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+              ),
+              if (_dbLogs.isNotEmpty)
+                TextButton(
+                  onPressed: _clearDbLogs,
+                  child: const Text('Hapus Semua', style: TextStyle(color: IosPalette.iosRed, fontWeight: FontWeight.w600)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+
+          if (_dbLogs.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor),
+              ),
+              child: Text(
+                'Belum ada riwayat balasan yang tercatat di database SQLite.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: textSecondary, fontSize: 13),
+              ),
+            )
+          else
+            ..._dbLogs.map((log) {
+              final ts = (log['timestampMs'] as num?)?.toInt() ?? 0;
+              final sender = (log['sender'] ?? '').toString();
+              final incoming = (log['incomingMsg'] ?? '').toString();
+              final reply = (log['replyMsg'] ?? '').toString();
+              final trigger = (log['ruleTrigger'] ?? '').toString();
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            sender,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 14),
+                          ),
+                        ),
+                        if (trigger.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: isDark ? AutoResponderPalette.pillBgDark : AutoResponderPalette.pillBgLight,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              trigger,
+                              style: const TextStyle(color: AutoResponderPalette.accentGreen, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        Text(_formatTs(ts), style: TextStyle(color: textSecondary, fontSize: 11.5)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Masuk: $incoming',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: textSecondary, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Balas: $reply',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: textPrimary, fontSize: 12.8, height: 1.35),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _statTile(
+    String label,
+    String value,
+    IconData icon,
+    Color color,
+    Color cardBg,
+    Color borderColor,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 17, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            value,
+            style: TextStyle(color: textPrimary, fontSize: 22, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveMonitorTab(bool isDark) {
+    final cardBg = isDark ? AutoResponderPalette.cardDark : AutoResponderPalette.cardLight;
+    final borderColor = isDark ? AutoResponderPalette.borderDark : AutoResponderPalette.borderLight;
+    final textPrimary = isDark ? Colors.white : const Color(0xFF111815);
+    final textSecondary = isDark ? Colors.white60 : Colors.black54;
+
+    return Column(
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                _isListenerConnected ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+                color: _isListenerConnected ? AutoResponderPalette.accentGreen : IosPalette.iosOrange,
+                size: 24,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _isListenerConnected ? 'Listener Terhubung 24 Jam' : 'Listener Belum Terhubung',
+                      style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    Text(
+                      _isNotificationPermissionGranted ? 'Izin Akses Notifikasi Aktif' : 'Izin Notifikasi Belum Diberikan',
+                      style: TextStyle(color: textSecondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: _reconnectService,
+                child: const Text('Pulihkan', style: TextStyle(color: AutoResponderPalette.accentGreen, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Log Real-Time (${_liveLogs.length})', style: TextStyle(color: textPrimary, fontWeight: FontWeight.w700)),
+              TextButton(
+                onPressed: _clearLiveLogs,
+                child: const Text('Bersihkan', style: TextStyle(color: IosPalette.iosRed)),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _liveLogs.isEmpty
+              ? Center(
+                  child: Text(
+                    'Menunggu notifikasi WhatsApp / Telegram masuk...',
+                    style: TextStyle(color: textSecondary, fontSize: 13),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                  itemCount: _liveLogs.length,
+                  itemBuilder: (_, idx) {
+                    final line = _liveLogs[_liveLogs.length - 1 - idx];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        line,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.8,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                          height: 1.35,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

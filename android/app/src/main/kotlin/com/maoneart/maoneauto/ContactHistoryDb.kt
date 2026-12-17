@@ -24,8 +24,9 @@ class ContactHistoryDb private constructor(context: Context) :
     companion object {
         private const val TAG = "ContactHistoryDb"
         private const val DB_NAME = "maoneauto_contacts.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         private const val TABLE_CONTACTS = "contact_history"
+        private const val TABLE_REPLY_LOGS = "reply_logs"
         private const val PREF_MIGRATED_KEY = "flutter.contact_db_migrated_v1"
 
         @Volatile
@@ -60,6 +61,26 @@ class ContactHistoryDb private constructor(context: Context) :
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_contact_jid ON $TABLE_CONTACTS (chat_jid)"
         )
+        createReplyLogsTable(db)
+    }
+
+    private fun createReplyLogsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_REPLY_LOGS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp_ms INTEGER NOT NULL,
+                sender TEXT NOT NULL,
+                incoming_msg TEXT NOT NULL,
+                reply_msg TEXT NOT NULL,
+                rule_trigger TEXT NOT NULL DEFAULT '',
+                app_pkg TEXT NOT NULL DEFAULT 'com.whatsapp'
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_reply_logs_ts ON $TABLE_REPLY_LOGS (timestamp_ms DESC)"
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -69,6 +90,11 @@ class ContactHistoryDb private constructor(context: Context) :
             } catch (_: Exception) {}
             try {
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_contact_jid ON $TABLE_CONTACTS (chat_jid)")
+            } catch (_: Exception) {}
+        }
+        if (oldVersion < 3) {
+            try {
+                createReplyLogsTable(db)
             } catch (_: Exception) {}
         }
     }
@@ -411,6 +437,128 @@ class ContactHistoryDb private constructor(context: Context) :
             writableDatabase.delete(TABLE_CONTACTS, null, null)
         } catch (e: Exception) {
             Log.e(TAG, "clearAll error: ${e.message}")
+        }
+    }
+
+    @Synchronized
+    fun insertReplyLog(
+        sender: String,
+        incomingMsg: String,
+        replyMsg: String,
+        ruleTrigger: String,
+        appPkg: String,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        try {
+            val db = writableDatabase
+            val cv = ContentValues().apply {
+                put("timestamp_ms", timestampMs)
+                put("sender", sender.take(120))
+                put("incoming_msg", incomingMsg.take(300))
+                put("reply_msg", replyMsg.take(400))
+                put("rule_trigger", ruleTrigger.take(100))
+                put("app_pkg", appPkg)
+            }
+            db.insert(TABLE_REPLY_LOGS, null, cv)
+            // Jaga agar maksimal 500 log terbaru tersimpan
+            db.execSQL(
+                "DELETE FROM $TABLE_REPLY_LOGS WHERE id NOT IN (SELECT id FROM $TABLE_REPLY_LOGS ORDER BY timestamp_ms DESC LIMIT 500)"
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "insertReplyLog error: ${e.message}")
+        }
+    }
+
+    @Synchronized
+    fun getReplyLogs(limit: Int = 100): List<Map<String, Any>> {
+        val list = mutableListOf<Map<String, Any>>()
+        try {
+            readableDatabase.query(
+                TABLE_REPLY_LOGS,
+                arrayOf("id", "timestamp_ms", "sender", "incoming_msg", "reply_msg", "rule_trigger", "app_pkg"),
+                null,
+                null,
+                null,
+                null,
+                "timestamp_ms DESC",
+                limit.toString()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    list.add(
+                        mapOf(
+                            "id" to c.getLong(0),
+                            "timestampMs" to c.getLong(1),
+                            "sender" to c.getString(2),
+                            "incomingMsg" to c.getString(3),
+                            "replyMsg" to c.getString(4),
+                            "ruleTrigger" to c.getString(5),
+                            "appPkg" to c.getString(6)
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "getReplyLogs error: ${e.message}")
+        }
+        return list
+    }
+
+    @Synchronized
+    fun getReplyStats(): Map<String, Any> {
+        var total = 0
+        var today = 0
+        var week = 0
+        var contacts = 0
+        val topRules = mutableListOf<Map<String, Any>>()
+        try {
+            val db = readableDatabase
+            val cal = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+            val startOfToday = cal.timeInMillis
+            val startOfWeek = System.currentTimeMillis() - (7L * 24L * 60L * 60L * 1000L)
+
+            db.rawQuery("SELECT COUNT(*) FROM $TABLE_REPLY_LOGS", null).use {
+                if (it.moveToFirst()) total = it.getInt(0)
+            }
+            db.rawQuery("SELECT COUNT(*) FROM $TABLE_REPLY_LOGS WHERE timestamp_ms >= ?", arrayOf(startOfToday.toString())).use {
+                if (it.moveToFirst()) today = it.getInt(0)
+            }
+            db.rawQuery("SELECT COUNT(*) FROM $TABLE_REPLY_LOGS WHERE timestamp_ms >= ?", arrayOf(startOfWeek.toString())).use {
+                if (it.moveToFirst()) week = it.getInt(0)
+            }
+            db.rawQuery("SELECT COUNT(*) FROM $TABLE_CONTACTS", null).use {
+                if (it.moveToFirst()) contacts = it.getInt(0)
+            }
+            db.rawQuery(
+                "SELECT rule_trigger, COUNT(*) as cnt FROM $TABLE_REPLY_LOGS WHERE rule_trigger != '' GROUP BY rule_trigger ORDER BY cnt DESC LIMIT 5",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    topRules.add(mapOf("trigger" to c.getString(0), "count" to c.getInt(1)))
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "getReplyStats error: ${e.message}")
+        }
+        return mapOf(
+            "totalReplies" to total,
+            "todayReplies" to today,
+            "weekReplies" to week,
+            "uniqueContacts" to contacts,
+            "topRules" to topRules
+        )
+    }
+
+    @Synchronized
+    fun clearReplyLogs() {
+        try {
+            writableDatabase.delete(TABLE_REPLY_LOGS, null, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "clearReplyLogs error: ${e.message}")
         }
     }
 }

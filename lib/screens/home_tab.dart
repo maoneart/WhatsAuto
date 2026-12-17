@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
@@ -41,11 +42,20 @@ class HomeTab extends StatefulWidget {
 class _HomeTabState extends State<HomeTab> {
   List<KeywordReply> _rules = [];
   bool _isLoading = true;
+  bool _showSearch = false;
+  String _searchQuery = '';
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadRules();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadRules() async {
@@ -205,6 +215,79 @@ class _HomeTabState extends State<HomeTab> {
     }
   }
 
+  Future<void> _exportJsonRules() async {
+    if (_rules.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada aturan untuk diekspor')),
+      );
+      return;
+    }
+    try {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fileName = 'MaoneAuto_Rules_$ts.json';
+      final jsonStr = const JsonEncoder.withIndent('  ').convert(
+        _rules.map((r) => r.toJson()).toList(),
+      );
+      final dlDir = Directory('/sdcard/Download');
+      if (!await dlDir.exists()) await dlDir.create(recursive: true);
+      final file = File('${dlDir.path}/$fileName');
+      await file.writeAsString(jsonStr);
+      if (!mounted) return;
+      await GlassmorphismModal.showAlertModal(
+        context: context,
+        title: 'JSON Pohon Aturan Tersimpan',
+        message: 'Seluruh aturan + cabang + pengaturan berhasil diekspor ke:\n${file.path}',
+        icon: Icons.check_circle_outline_rounded,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal ekspor JSON: $e'), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+
+  Future<void> _importJsonRules() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (result == null || result.files.single.path == null) return;
+      final content = await File(result.files.single.path!).readAsString();
+      final decoded = json.decode(content);
+      if (decoded is! List) {
+        throw Exception('Format JSON harus berupa daftar aturan [...]');
+      }
+      final parsed = decoded
+          .whereType<Map>()
+          .map((m) => KeywordReply.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+      if (parsed.isEmpty) {
+        if (!mounted) return;
+        await GlassmorphismModal.showAlertModal(
+          context: context,
+          title: 'JSON Kosong',
+          message: 'Tidak ada aturan valid di dalam file JSON.',
+          icon: Icons.warning_amber_rounded,
+          iconColor: IosPalette.iosOrange,
+        );
+        return;
+      }
+      setState(() => _rules.addAll(parsed));
+      await _persistRules();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Berhasil mengimpor ${parsed.length} aturan (beserta cabang) dari JSON')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal impor JSON: $e'), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -254,6 +337,20 @@ class _HomeTabState extends State<HomeTab> {
               ),
             ),
           ),
+          // Tombol Cari Aturan di Header
+          IconButton(
+            icon: Icon(_showSearch ? Icons.close_rounded : Icons.search_rounded, color: Colors.white, size: 22),
+            tooltip: 'Cari Aturan',
+            onPressed: () {
+              setState(() {
+                _showSearch = !_showSearch;
+                if (!_showSearch) {
+                  _searchQuery = '';
+                  _searchCtrl.clear();
+                }
+              });
+            },
+          ),
           // 1-satunya Tombol Simulator / Tanggapan Uji di Header
           IconButton(
             icon: const Icon(Icons.mark_chat_unread_outlined, color: Colors.white, size: 22),
@@ -268,12 +365,18 @@ class _HomeTabState extends State<HomeTab> {
             icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
             onSelected: (v) {
               if (v == 'settings') _openSettings();
-              if (v == 'import') _importCsv();
-              if (v == 'export') _exportCsv();
+              if (v == 'import_csv') _importCsv();
+              if (v == 'export_csv') _exportCsv();
+              if (v == 'import_json') _importJsonRules();
+              if (v == 'export_json') _exportJsonRules();
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'import', child: Text('Impor Aturan CSV')),
-              PopupMenuItem(value: 'export', child: Text('Ekspor Aturan CSV')),
+              PopupMenuItem(value: 'import_csv', child: Text('Impor Aturan CSV')),
+              PopupMenuItem(value: 'export_csv', child: Text('Ekspor Aturan CSV')),
+              PopupMenuDivider(),
+              PopupMenuItem(value: 'import_json', child: Text('Impor Pohon Aturan (JSON)')),
+              PopupMenuItem(value: 'export_json', child: Text('Ekspor Pohon Aturan (JSON)')),
+              PopupMenuDivider(),
               PopupMenuItem(value: 'settings', child: Text('Pengaturan')),
             ],
           ),
@@ -289,32 +392,130 @@ class _HomeTabState extends State<HomeTab> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: AutoResponderPalette.accentGreen))
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+          : Column(
               children: [
-                if (hasIssue) ...[
-                  _buildPermissionBanner(isDark),
-                  const SizedBox(height: 12),
-                ],
-                if (_rules.isEmpty)
-                  _buildEmptyState(isDark)
-                else
-                  for (int i = 0; i < _rules.length; i++) ...[
-                    AutoResponderRuleCard(
-                      rule: _rules[i],
-                      isDark: isDark,
-                      onTap: () => _editRule(i),
-                      onOpenSubRules: () => _openSubRules(i),
-                      onToggle: (val) async {
-                        setState(() => _rules[i].isEnabled = val);
-                        await _persistRules();
-                      },
-                      onLongPress: () => _confirmDeleteRule(i),
+                if (_showSearch)
+                  Container(
+                    color: headerColor,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    child: TextField(
+                      controller: _searchCtrl,
+                      autofocus: true,
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                      style: const TextStyle(color: Colors.white, fontSize: 14.5),
+                      decoration: InputDecoration(
+                        hintText: 'Cari pemicu atau isi balasan...',
+                        hintStyle: TextStyle(color: Colors.white.withOpacity(0.65), fontSize: 13.5),
+                        prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70, size: 20),
+                        filled: true,
+                        fillColor: Colors.black.withOpacity(0.22),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                  ],
+                  ),
+                if (hasIssue)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                    child: _buildPermissionBanner(isDark),
+                  ),
+                Expanded(
+                  child: _rules.isEmpty
+                      ? ListView(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+                          children: [_buildEmptyState(isDark)],
+                        )
+                      : (_searchQuery.trim().isNotEmpty
+                          ? _buildFilteredRulesList(isDark)
+                          : ReorderableListView.builder(
+                              padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+                              buildDefaultDragHandles: false,
+                              itemCount: _rules.length,
+                              onReorder: (oldIndex, newIndex) async {
+                                setState(() {
+                                  if (newIndex > oldIndex) newIndex -= 1;
+                                  final item = _rules.removeAt(oldIndex);
+                                  _rules.insert(newIndex, item);
+                                });
+                                await _persistRules();
+                              },
+                              itemBuilder: (_, i) {
+                                final r = _rules[i];
+                                return Padding(
+                                  key: ValueKey('rule_${r.id}_$i'),
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: AutoResponderRuleCard(
+                                    rule: r,
+                                    isDark: isDark,
+                                    onTap: () => _editRule(i),
+                                    onOpenSubRules: () => _openSubRules(i),
+                                    onToggle: (val) async {
+                                      setState(() => _rules[i].isEnabled = val);
+                                      await _persistRules();
+                                    },
+                                    onLongPress: () => _confirmDeleteRule(i),
+                                    dragHandle: ReorderableDragStartListener(
+                                      index: i,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                                        child: Icon(
+                                          Icons.unfold_more_rounded,
+                                          size: 20,
+                                          color: isDark ? const Color(0xFF7D9187) : const Color(0xFF6B7F75),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            )),
+                ),
               ],
             ),
+    );
+  }
+
+  Widget _buildFilteredRulesList(bool isDark) {
+    final q = _searchQuery.trim().toLowerCase();
+    final matches = <int>[];
+    for (int i = 0; i < _rules.length; i++) {
+      final r = _rules[i];
+      if (r.incomingKeywords.toLowerCase().contains(q) ||
+          r.replyMessage.toLowerCase().contains(q) ||
+          r.extraReplies.any((e) => e.toLowerCase().contains(q))) {
+        matches.add(i);
+      }
+    }
+    if (matches.isEmpty) {
+      return Center(
+        child: Text(
+          'Tidak ada aturan yang cocok dengan "$_searchQuery".',
+          style: TextStyle(color: isDark ? Colors.white54 : Colors.black54, fontSize: 13.5),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+      itemCount: matches.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, idx) {
+        final realIdx = matches[idx];
+        return AutoResponderRuleCard(
+          rule: _rules[realIdx],
+          isDark: isDark,
+          onTap: () => _editRule(realIdx),
+          onOpenSubRules: () => _openSubRules(realIdx),
+          onToggle: (val) async {
+            setState(() => _rules[realIdx].isEnabled = val);
+            await _persistRules();
+          },
+          onLongPress: () => _confirmDeleteRule(realIdx),
+        );
+      },
     );
   }
 

@@ -937,6 +937,12 @@
 - `MaoneAutoNotificationService.kt`: Lookup Google Sheets real-time per aturan (Google Sheets API v4 dengan Bearer token OAuth + fallback otomatis ke GViz public CSV agar tetap jalan 24 jam).
 - **Info OAuth Google Cloud**: Package `com.maoneart.maoneauto`, SHA-1 `6A:1A:4E:17:3E:B4:47:8F:60:7F:51:C7:D5:B1:92:E0:FE:58:9B:60`.
 
+### 🚀 Paket 4 Fitur Produktivitas (v1.3.0+80 - 17 Desember 2026)
+- **Cari & Urutkan Prioritas Aturan (`↕`)** (`home_tab.dart`, `autoresponder_rule_card.dart`): Pencarian instan di header Beranda + drag-and-drop `ReorderableListView` via ikon `↕` untuk mengatur urutan prioritas aturan.
+- **Mode Multi-Balasan (`all` vs `random`)** (`keyword_reply.dart`, `add_edit_keyword_reply_screen.dart`, `MaoneAutoNotificationService.kt`, `auto_reply_engine.dart`): Pilih kirim semua chat berurutan atau kirim 1 balasan secara acak.
+- **Statistik & Riwayat Balasan Permanen di SQLite DB v3** (`ContactHistoryDb.kt`, `MainActivity.kt`, `diagnostic_log_screen.dart`): Tabel `reply_logs` menyimpan hingga 500 balasan terakhir secara permanen + halaman Statistik (Hari Ini, 7 Hari, Total, Kontak DB, Top 5 Aturan Terpopuler) & Live Monitor.
+- **Ekspor & Impor CSV + Pohon Aturan JSON Lengkap** (`home_tab.dart`): Mendukung Impor/Ekspor CSV maupun JSON pohon cabang penuh.
+
 ---
 
 ## 📋 Active Tasks / Next Steps

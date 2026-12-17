@@ -22,6 +22,7 @@ class AutoResponderRuleCard extends StatelessWidget {
   final VoidCallback onOpenSubRules;
   final ValueChanged<bool> onToggle;
   final VoidCallback? onLongPress;
+  final Widget? dragHandle;
   final bool isDark;
 
   const AutoResponderRuleCard({
@@ -31,6 +32,7 @@ class AutoResponderRuleCard extends StatelessWidget {
     required this.onOpenSubRules,
     required this.onToggle,
     this.onLongPress,
+    this.dragHandle,
     this.isDark = true,
   });
 
@@ -200,7 +202,9 @@ class AutoResponderRuleCard extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    '$totalReplies balasan berurutan',
+                                    rule.multiReplyMode == 'random'
+                                        ? '$totalReplies balasan (acak)'
+                                        : '$totalReplies balasan berurutan',
                                     style: const TextStyle(
                                       color: AutoResponderPalette.accentGreen,
                                       fontSize: 11,
@@ -268,7 +272,11 @@ class AutoResponderRuleCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    if (dragHandle != null) ...[
+                      const SizedBox(width: 4),
+                      dragHandle!,
+                    ],
+                    const SizedBox(width: 4),
                     Transform.scale(
                       scale: 0.86,
                       child: CupertinoSwitch(

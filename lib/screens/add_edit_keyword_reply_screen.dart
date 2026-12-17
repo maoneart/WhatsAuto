@@ -66,6 +66,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
   List<String> _phoneStates = [];
   int _delaySeconds = 0;
   int _cooldownMinutes = 0;
+  String _multiReplyMode = 'all';
   String? _jumpToRulePath;
   late List<KeywordReply> _subRules;
   late String _ruleId;
@@ -114,6 +115,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       _phoneStates = List<String>.from(r.phoneStates);
       _delaySeconds = r.delaySeconds;
       _cooldownMinutes = r.cooldownMinutes;
+      _multiReplyMode = r.multiReplyMode.isNotEmpty ? r.multiReplyMode : 'all';
       _jumpToRulePath = r.jumpToRulePath;
 
       final firstText = _replySource != 'text' ? '' : r.replyMessage;
@@ -1038,6 +1040,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       cooldownMinutes: _cooldownMinutes,
       jumpToRulePath: _jumpToRulePath,
       extraReplies: extras,
+      multiReplyMode: _multiReplyMode,
       subRules: _subRules,
     );
 
@@ -1293,6 +1296,7 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
       extraReplies: _replySource == 'text' && nonEmptyReplies.length > 1
           ? nonEmptyReplies.sublist(1)
           : <String>[],
+      multiReplyMode: _multiReplyMode,
       subRules: List<KeywordReply>.from(_subRules),
     );
     widget.onDuplicate!(clone);
@@ -2082,6 +2086,34 @@ class _AddEditKeywordReplyScreenState extends State<AddEditKeywordReplyScreen> {
                               hintStyle: TextStyle(color: textSecondary, fontSize: 13.5),
                               border: InputBorder.none,
                               isDense: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  if (_replyControllers.length > 1) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(color: inputBg, borderRadius: BorderRadius.circular(12)),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _segmentButton(
+                              label: 'Kirim Semua',
+                              selected: _multiReplyMode != 'random',
+                              isDark: isDark,
+                              onTap: () => setState(() => _multiReplyMode = 'all'),
+                            ),
+                          ),
+                          Expanded(
+                            child: _segmentButton(
+                              label: 'Kirim Acak (1)',
+                              selected: _multiReplyMode == 'random',
+                              isDark: isDark,
+                              onTap: () => setState(() => _multiReplyMode = 'random'),
                             ),
                           ),
                         ],

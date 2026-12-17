@@ -63,6 +63,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
     private val lastReplyPerSender = mutableMapOf<String, Long>()
     private val recentSentReplies = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var lastMatchedRuleDelaySeconds: Int = 0
+    @Volatile private var lastMatchedRuleTrigger: String = ""
     private var contactDb: ContactHistoryDb? = null
 
     private fun getDb(): ContactHistoryDb? {
@@ -398,6 +399,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
 
             // 6. Hitung teks balasan dengan Tree Menu & Rule Kata Kunci
             lastMatchedRuleDelaySeconds = 0
+            lastMatchedRuleTrigger = ""
             val replyText = computeReply(
                 sender = cleanSender,
                 messageText = cleanMsg,
@@ -461,6 +463,14 @@ class MaoneAutoNotificationService : NotificationListenerService() {
             processedKeys[messageKey] = now
 
             ServiceLogManager.log("🚀 Membalas '$cleanSender' (${messagesToSend.size} chat): '${messagesToSend.first()}'")
+            db?.insertReplyLog(
+                sender = cleanSender,
+                incomingMsg = cleanMsg,
+                replyMsg = messagesToSend.joinToString("\n---\n"),
+                ruleTrigger = lastMatchedRuleTrigger.ifBlank { "Aturan" },
+                appPkg = packageName,
+                timestampMs = now
+            )
 
             val effectiveDelaySec = if (lastMatchedRuleDelaySeconds > 0) {
                 lastMatchedRuleDelaySeconds
@@ -1400,6 +1410,7 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 if (ruleDelaySec > 0) {
                     lastMatchedRuleDelaySeconds = ruleDelaySec
                 }
+                lastMatchedRuleTrigger = rule.optString("incomingKeywords", "").trim().ifEmpty { "*" }
 
                 fun updateRuleSession() {
                     val ed = prefs.edit()
@@ -1516,7 +1527,12 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                         }
                     }
                 }
-                return if (allParts.isNotEmpty()) allParts.joinToString(MULTI_REPLY_SEP) else null
+                if (allParts.isEmpty()) return null
+                val multiMode = rule.optString("multiReplyMode", "all").lowercase()
+                if (multiMode == "random" && allParts.size > 1) {
+                    return allParts.random()
+                }
+                return allParts.joinToString(MULTI_REPLY_SEP)
             }
 
             fun evaluateRuleArray(arr: JSONArray, parentPath: String, includeWildcard: Boolean): String? {

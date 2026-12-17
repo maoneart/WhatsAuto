@@ -38,6 +38,7 @@ class KeywordReply {
   bool sendEmailNotification; // Pemberitahuan Balasan: Kirim Email
   String? targetMenuProjectId; // ID proyek menu lama (jika ada)
   List<String> extraReplies; // Balasan tambahan ke-2, ke-3, dst. (kirim multi-chat dalam 1 perintah)
+  String multiReplyMode; // 'all' (kirim semua berurutan) | 'random' (kirim 1 secara acak)
   List<KeywordReply> subRules; // Aturan lanjutan bercabang multi-level (ala AutoResponder)
 
   KeywordReply({
@@ -80,6 +81,7 @@ class KeywordReply {
     this.sendEmailNotification = false,
     this.targetMenuProjectId,
     List<String>? extraReplies,
+    this.multiReplyMode = 'all',
     List<KeywordReply>? subRules,
   })  : matchType = matchType ??
             (incomingKeywords.trim() == '*'
@@ -145,6 +147,7 @@ class KeywordReply {
         'sendEmailNotification': sendEmailNotification,
         if (targetMenuProjectId != null) 'targetMenuProjectId': targetMenuProjectId,
         if (extraReplies.isNotEmpty) 'extraReplies': extraReplies,
+        'multiReplyMode': multiReplyMode,
         if (subRules.isNotEmpty) 'subRules': subRules.map((s) => s.toJson()).toList(),
       };
 
@@ -225,6 +228,7 @@ class KeywordReply {
       sendEmailNotification: json['sendEmailNotification'] ?? false,
       targetMenuProjectId: json['targetMenuProjectId']?.toString(),
       extraReplies: parsedExtras,
+      multiReplyMode: (json['multiReplyMode'] ?? 'all').toString(),
       subRules: parsedSubs,
     );
   }

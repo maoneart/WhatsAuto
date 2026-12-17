@@ -507,7 +507,12 @@ class AutoReplyEngine {
           .map((t) => applyTags(applyRegexGroups(t, groups), senderId: senderId, incomingMessage: cleanMsg))
           .where((t) => t.trim().isNotEmpty)
           .toList();
-      return parts.isEmpty ? null : parts.join(multiReplySeparator);
+      if (parts.isEmpty) return null;
+      if (rule.multiReplyMode == 'random' && parts.length > 1) {
+        final pickIdx = DateTime.now().microsecondsSinceEpoch % parts.length;
+        return parts[pickIdx];
+      }
+      return parts.join(multiReplySeparator);
     }
 
     String? evalList(List<KeywordReply> rules, String parentPath, bool includeWildcard) {

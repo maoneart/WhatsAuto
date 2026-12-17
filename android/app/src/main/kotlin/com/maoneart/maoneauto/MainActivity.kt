@@ -188,6 +188,32 @@ class MainActivity: FlutterActivity() {
                         result.error("RESET_ERR", e.message, null)
                     }
                 }
+                "getReplyStats" -> {
+                    try {
+                        val db = ContactHistoryDb.getInstance(applicationContext)
+                        result.success(db.getReplyStats())
+                    } catch (e: Exception) {
+                        result.error("STATS_ERR", e.message, null)
+                    }
+                }
+                "getReplyLogs" -> {
+                    try {
+                        val limit = call.argument<Int>("limit") ?: 100
+                        val db = ContactHistoryDb.getInstance(applicationContext)
+                        result.success(db.getReplyLogs(limit))
+                    } catch (e: Exception) {
+                        result.error("LOGS_ERR", e.message, null)
+                    }
+                }
+                "clearReplyLogs" -> {
+                    try {
+                        val db = ContactHistoryDb.getInstance(applicationContext)
+                        db.clearReplyLogs()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("CLEAR_LOGS_ERR", e.message, null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
