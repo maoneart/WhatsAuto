@@ -295,11 +295,6 @@ class MaoneAutoNotificationService : NotificationListenerService() {
                 ServiceLogManager.log("⏸️ Mode Jeda aktif — kontak '$cleanSender' tetap dicatat ke DB")
                 return
             }
-            if (!isWithinActiveSchedule(prefs)) {
-                processedKeys[messageKey] = now
-                ServiceLogManager.log("🕒 Di luar jadwal aktif — kontak '$cleanSender' tetap dicatat ke DB")
-                return
-            }
 
             // 2a. Filter Aplikasi yang Didukung (Supported Apps)
             val supportedAppsJson = prefs.getString("flutter.supported_apps", null)

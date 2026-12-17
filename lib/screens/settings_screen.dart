@@ -42,31 +42,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     widget.onSettingsChanged();
   }
 
-  TimeOfDay _parseTime(String hhmm) {
-    final parts = hhmm.split(':');
-    final h = int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 17;
-    final m = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0;
-    return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
-  }
-
-  String _formatTime(TimeOfDay t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-  Future<void> _pickScheduleTime({required bool isStart}) async {
-    final initial = _parseTime(isStart ? widget.settings.activeStartTime : widget.settings.activeEndTime);
-    final picked = await showTimePicker(context: context, initialTime: initial);
-    if (picked == null) return;
-    setState(() {
-      if (isStart) {
-        widget.settings.activeStartTime = _formatTime(picked);
-      } else {
-        widget.settings.activeEndTime = _formatTime(picked);
-      }
-    });
-    await StorageService.saveSettings(widget.settings);
-    widget.onSettingsChanged();
-  }
-
   Future<void> _editAutoPauseMinutes() async {
     final res = await GlassmorphismModal.showInputModal(
       context: context,
@@ -421,98 +396,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
 
-          const IosSectionHeader('Jadwal & Otomatisasi Cerdas', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
+          const IosSectionHeader('Otomatisasi Cerdas', padding: EdgeInsets.fromLTRB(4, 22, 4, 8)),
           IosGroupedCard(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Row(
-                  children: [
-                    const IosIconBadge(icon: Icons.schedule_rounded, color: IosPalette.iosPurple),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Jadwal Aktif Bot',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.textPrimary),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.settings.activeHoursEnabled
-                                ? 'Aktif ${widget.settings.activeStartTime} - ${widget.settings.activeEndTime}'
-                                : 'Nonaktif (bot aktif 24 jam)',
-                            style: TextStyle(fontSize: 12, color: p.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    CupertinoSwitch(
-                      value: widget.settings.activeHoursEnabled,
-                      activeTrackColor: IosPalette.accent,
-                      onChanged: (val) async {
-                        setState(() => widget.settings.activeHoursEnabled = val);
-                        await StorageService.saveSettings(widget.settings);
-                        widget.onSettingsChanged();
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              if (widget.settings.activeHoursEnabled) ...[
-                IosListRow(
-                  icon: Icons.play_circle_outline_rounded,
-                  iconColor: IosPalette.accent,
-                  title: 'Jam Mulai Aktif',
-                  trailing: Text(
-                    widget.settings.activeStartTime,
-                    style: const TextStyle(color: IosPalette.accent, fontWeight: FontWeight.w600, fontSize: 14.5),
-                  ),
-                  onTap: () => _pickScheduleTime(isStart: true),
-                ),
-                IosListRow(
-                  icon: Icons.stop_circle_outlined,
-                  iconColor: IosPalette.iosOrange,
-                  title: 'Jam Selesai Aktif',
-                  trailing: Text(
-                    widget.settings.activeEndTime,
-                    style: const TextStyle(color: IosPalette.iosOrange, fontWeight: FontWeight.w600, fontSize: 14.5),
-                  ),
-                  onTap: () => _pickScheduleTime(isStart: false),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: List.generate(7, (idx) {
-                      const labels = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-                      final dayNum = idx + 1;
-                      final isOn = widget.settings.activeDays.contains(dayNum);
-                      return FilterChip(
-                        label: Text(labels[idx], style: const TextStyle(fontSize: 12)),
-                        selected: isOn,
-                        selectedColor: IosPalette.accent.withOpacity(0.22),
-                        checkmarkColor: IosPalette.accent,
-                        onSelected: (sel) async {
-                          setState(() {
-                            if (sel) {
-                              if (!widget.settings.activeDays.contains(dayNum)) {
-                                widget.settings.activeDays.add(dayNum);
-                              }
-                            } else if (widget.settings.activeDays.length > 1) {
-                              widget.settings.activeDays.remove(dayNum);
-                            }
-                          });
-                          await StorageService.saveSettings(widget.settings);
-                          widget.onSettingsChanged();
-                        },
-                      );
-                    }),
-                  ),
-                ),
-              ],
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 child: Row(
